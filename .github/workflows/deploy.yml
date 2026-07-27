@@ -24,15 +24,4 @@ jobs:
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           timeout: 60s
-          script: |
-            echo ${{ secrets.SUDO_PASSWORD }} | /usr/bin/sudo -S /usr/local/bin/docker exec python bash -c '
-              cp /path/to/ssh-key* ~/.ssh/ 2>/dev/null
-              chmod 600 ~/.ssh/ssh-key
-              ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-              cd /path/to/bot
-              git config --global --add safe.directory /path/to/bot
-              git fetch origin main
-              git reset --hard origin/main
-              pip install -r requirements.txt -q 2>/dev/null
-              pmc restart mongsilbot
-            '
+          script: ignored-by-forced-command
