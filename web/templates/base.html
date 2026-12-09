@@ -62,7 +62,7 @@
 <div class="shell">
   {% if rail is not none %}
   <nav class="side" aria-label="서버 이동">
-    <a class="side-item" href="/servers"{% if path == '/servers' %} aria-current="page"{% endif %}>
+    <a class="side-item" href="/servers" title="내 서버"{% if path == '/servers' %} aria-current="page"{% endif %}>
       <span class="side-glyph"><svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="2" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="12.5" y="2" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="2" y="12.5" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="12.5" y="12.5" width="7.5" height="7.5" rx="2.2" fill="currentColor"/></svg></span>
       <span class="side-name">내 서버</span>
     </a>
@@ -75,7 +75,7 @@
     {% endfor %}
     {% if is_owner %}
     <hr>
-    <a class="side-item" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>
+    <a class="side-item" href="/admin" title="운영 현황"{% if path == '/admin' %} aria-current="page"{% endif %}>
       <span class="side-glyph"><svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 19V12M8.5 19V4M14 19v-9M19.5 19V7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></span>
       <span class="side-name">운영 현황</span>
     </a>

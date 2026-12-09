@@ -209,6 +209,18 @@ class GiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(waiting(), [101])
         self.assertEqual(join_roles._waiting, {(GUILD, 101)})
 
+    async def test_recheck_one_guild(self):
+        now = int(time.time())
+        db.executemany("INSERT INTO join_pending VALUES (?, ?, ?)", [(GUILD, 100, now), (8, 200, now)])
+        join_roles._waiting.update({(GUILD, 100), (8, 200)})
+        agreed = member(self.guild, uid=100)
+        self.guild.found = [agreed]
+        seen = []
+        await join_roles.recheck(SimpleNamespace(get_guild=lambda gid: seen.append(gid) or self.guild), self.guild)
+        self.assertEqual(seen, [GUILD])
+        self.assertEqual(self.given(agreed), [12, 10])
+        self.assertEqual(join_roles._waiting, {(8, 200)})
+
 
 class SettingsCardTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
