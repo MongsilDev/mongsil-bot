@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#14162c">
+<meta name="theme-color" content="#15161a">
 <title>{% block title %}몽실봇{% endblock %}</title>
 <meta name="description" content="이터널 리턴 전적, 랭킹, 이터컷을 보여 주는 디스코드 봇">
 <meta property="og:type" content="website">
@@ -55,29 +55,29 @@
       </div>
     </details>
     {% else %}
-    <a class="btn btn-small" href="/login">로그인</a>
+    <a class="btn btn-small" href="/login">서버 관리</a>
     {% endif %}
   </nav>
 </header>
 <div class="shell">
   {% if rail is not none %}
-  <nav class="rail" aria-label="서버 이동">
-    <a class="rail-item" href="/servers" title="내 서버"{% if path == '/servers' %} aria-current="page"{% endif %}>
-      <span class="rail-glyph"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="2" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="12.5" y="2" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="2" y="12.5" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="12.5" y="12.5" width="7.5" height="7.5" rx="2.2" fill="currentColor"/></svg></span>
-      <span class="rail-tip">내 서버</span>
+  <nav class="side" aria-label="서버 이동">
+    <a class="side-item" href="/servers"{% if path == '/servers' %} aria-current="page"{% endif %}>
+      <span class="side-glyph"><svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="2" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="12.5" y="2" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="2" y="12.5" width="7.5" height="7.5" rx="2.2" fill="currentColor"/><rect x="12.5" y="12.5" width="7.5" height="7.5" rx="2.2" fill="currentColor"/></svg></span>
+      <span class="side-name">내 서버</span>
     </a>
     {% if rail %}<hr>{% endif %}
     {% for g in rail %}
-    <a class="rail-item" href="/servers/{{ g.id }}" title="{{ g.name }}"{% if path == '/servers/' ~ g.id %} aria-current="page"{% endif %}>
-      {% if g.icon %}<img src="{{ g.icon }}" alt="" width="44" height="44" loading="lazy">{% else %}<span class="rail-glyph">{{ g.name|initials }}</span>{% endif %}
-      <span class="rail-tip">{{ g.name }}</span>
+    <a class="side-item" href="/servers/{{ g.id }}" title="{{ g.name }}"{% if path == '/servers/' ~ g.id %} aria-current="page"{% endif %}>
+      {% if g.icon %}<img src="{{ g.icon }}" alt="" width="28" height="28" loading="lazy">{% else %}<span class="side-glyph">{{ g.name|initials }}</span>{% endif %}
+      <span class="side-name">{{ g.name }}</span>
     </a>
     {% endfor %}
     {% if is_owner %}
     <hr>
-    <a class="rail-item" href="/admin" title="운영 현황"{% if path == '/admin' %} aria-current="page"{% endif %}>
-      <span class="rail-glyph"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 19V12M8.5 19V4M14 19v-9M19.5 19V7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></span>
-      <span class="rail-tip">운영 현황</span>
+    <a class="side-item" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>
+      <span class="side-glyph"><svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 19V12M8.5 19V4M14 19v-9M19.5 19V7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></span>
+      <span class="side-name">운영 현황</span>
     </a>
     {% endif %}
   </nav>

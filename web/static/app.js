@@ -1,5 +1,8 @@
 const csrf = document.querySelector('meta[name="csrf"]')?.content;
 
+// 좁은 화면의 가로 메뉴에서 현재 항목이 화면 밖에 있지 않게 함
+document.querySelector('.side [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+
 const settingsUrl = document.querySelector('[data-settings-url]')?.dataset.settingsUrl;
 
 const failText = (e) => (e instanceof TypeError ? '서버에 연결하지 못했습니다. 잠시 후 다시 시도해주세요.' : e.message);
@@ -27,7 +30,13 @@ const addChange = (entry) => {
   list.prepend(li);
   list.hidden = false;
   document.querySelector('.changes-empty')?.remove();
-  while (list.children.length > 15) list.lastElementChild.remove();
+  // 넘친 줄은 접힌 이전 기록으로 옮김. 접힌 목록이 없으면 새로고침 전까지 그대로 둠
+  const older = document.querySelector('.more');
+  if (!older) return;
+  const rest = older.querySelector('.changes');
+  while (list.children.length > Number(list.dataset.limit)) rest.prepend(list.lastElementChild);
+  while (list.children.length + rest.children.length > 15) rest.lastElementChild.remove();
+  older.querySelector('summary span').textContent = rest.children.length;
 };
 
 const send = async (url, payload) => {
@@ -147,6 +156,84 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
     }
   });
   refresh();
+}
+
+for (const pick of document.querySelectorAll('[data-roles]')) {
+  const limit = Number(pick.dataset.limit);
+  const menu = pick.querySelector('.role-add');
+  const boxes = [...pick.querySelectorAll('.role-opt input')];
+  const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
+  let saved = chosen();
+
+  const draw = () => {
+    for (const chip of pick.querySelectorAll('.role-chip')) chip.remove();
+    const full = chosen().length >= limit;
+    for (const box of boxes) {
+      box.disabled = 'locked' in box.dataset || (full && !box.checked);
+      if (!box.checked) continue;
+      const row = box.closest('.role-opt');
+      const chip = document.createElement('span');
+      const name = document.createElement('span');
+      const remove = document.createElement('button');
+      chip.className = 'role-chip';
+      name.textContent = row.querySelector('span').textContent;
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `${name.textContent} 빼기`);
+      remove.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      remove.addEventListener('click', () => {
+        box.checked = false;
+        menu.querySelector('summary').focus();
+        commit();
+      });
+      chip.append(row.querySelector('i').cloneNode(), name, remove);
+      menu.before(chip);
+    }
+  };
+
+  let busy = false;
+  let again = false;
+  // 저장하는 동안 고른 것은 끝난 뒤 한 번 더 보냄. 체크박스를 잠그면 키보드 포커스를 잃음
+  const commit = async () => {
+    draw();
+    again = busy;
+    if (busy) return;
+    busy = true;
+    do {
+      again = false;
+      const want = chosen();
+      showState(pick, '');
+      try {
+        await send(settingsUrl, { key: 'join_roles', value: want });
+        saved = want;
+        showState(pick, '저장됨');
+      } catch (e) {
+        again = false;
+        for (const box of boxes) box.checked = saved.includes(box.value);
+        showState(pick, failText(e), 'error');
+      }
+    } while (again);
+    busy = false;
+    // 뺀 역할이 고를 수 없는 역할이면 다시 고르지 못하게 잠금
+    for (const box of boxes) {
+      const row = box.closest('.role-opt');
+      if (!box.checked && row.querySelector('small')) {
+        box.dataset.locked = '';
+        row.classList.add('is-locked');
+      }
+    }
+    draw();
+  };
+
+  for (const box of boxes) box.addEventListener('change', commit);
+  document.addEventListener('click', (e) => {
+    if (menu.open && !menu.contains(e.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !menu.open) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  });
+  draw();
 }
 
 for (const plot of document.querySelectorAll('.plot')) {

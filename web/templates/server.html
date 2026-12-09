@@ -33,8 +33,9 @@
 </fieldset>
 {% endmacro %}
 {% block title %}{{ guild.name }} - 몽실봇{% endblock %}
+{% block main_class %}page page-wide{% endblock %}
 {% block main %}
-<header class="guild-head{% if info.banner %} has-banner{% endif %}">
+<header class="guild-head">
   {% if info.banner %}<img class="guild-banner" src="{{ info.banner }}" alt="" width="1024" height="410">{% endif %}
   {{ guild_icon(guild, 64) }}
   <div>
@@ -43,11 +44,19 @@
       {% if guild.members is not none %}멤버 {{ num(guild.members, '명') }}{% endif %}{% if info.online is not none %}, <i class="dot" aria-hidden="true"></i>온라인 {{ num(info.online, '명') }}{% endif %}
     </p>
   </div>
+  <dl class="facts">
+    <div><dt>소유자</dt><dd>{{ info.owner or '-' }}</dd></div>
+    <div><dt>만든 날</dt><dd>{{ info.created|numdate }}</dd></div>
+    <div><dt>몽실봇 추가</dt><dd>{{ guild.joined_at|numdate if guild.joined_at else '-' }}</dd></div>
+    <div><dt>부스트</dt><dd>{% if info.boosts %}{{ info.boosts }}개, {{ info.boost_tier }}레벨{% else %}없음{% endif %}</dd></div>
+    <div><dt>이모지</dt><dd><span class="nb">{{ info.emojis }} / {{ info.emoji_limit }},</span> <span class="nb">움직이는 {{ info.animated }} / {{ info.emoji_limit }}</span></dd></div>
+    <div><dt>닉네임 등록</dt><dd>{% if info.registered is not none %}{{ info.registered }}명{% else %}-{% endif %}</dd></div>
+  </dl>
 </header>
 
 <div class="detail" data-settings-url="/servers/{{ guild.id }}/settings">
-  <section class="settings" aria-labelledby="settings-title">
-    <h2 id="settings-title">설정</h2>
+  <section aria-labelledby="channels-title">
+    <h2 id="channels-title">채널</h2>
     <div class="setting-group">
       <div class="setting" data-setting>
         <div class="setting-text">
@@ -80,6 +89,40 @@
         {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')]) }}
         <p class="save-state" role="status"></p>
       </div>
+    </div>
+
+    <h2 id="members-title" class="h2-next">멤버</h2>
+    <div class="setting-group">
+      <div class="setting" data-setting>
+        <div class="setting-text">
+          <h3 id="join_roles-label">입장 역할</h3>
+          <p>새로 들어온 멤버에게 역할 지급</p>
+        </div>
+        <div class="rolepick" role="group" aria-labelledby="join_roles-label" data-roles data-limit="{{ role_limit }}">
+          {% for r in roles if r.picked %}
+          <span class="role-chip" data-id="{{ r.id }}"><i{% if r.color %} style="background:{{ r.color }}"{% endif %}></i><span>{{ r.name }}</span><button type="button" aria-label="{{ r.name }} 빼기"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></span>
+          {% endfor %}
+          <details class="role-add">
+            <summary>역할 추가</summary>
+            <div class="role-list">
+              {% for r in roles %}
+              {% set blocked = not r.picked and (r.locked or not can_roles) %}
+              <label class="role-opt{% if blocked %} is-locked{% endif %}">
+                <input type="checkbox" value="{{ r.id }}"{% if r.picked %} checked{% endif %}{% if blocked %} disabled data-locked{% endif %}>
+                <i{% if r.color %} style="background:{{ r.color }}"{% endif %}></i><span>{{ r.name }}</span>
+                {% if r.locked %}<small>{{ r.locked }}</small>{% endif %}
+              </label>
+              {% else %}
+              <p class="empty">고를 수 있는 역할 없음</p>
+              {% endfor %}
+            </div>
+          </details>
+        </div>
+        {% if not can_roles %}
+        <p class="notice">몽실봇에 역할 관리 권한이 없습니다.<br>몽실봇 역할에 권한을 준 뒤 새로고침해주세요.</p>
+        {% endif %}
+        <p class="save-state" role="status"></p>
+      </div>
 
       <div class="setting" data-setting>
         <div class="setting-text">
@@ -97,11 +140,11 @@
         <p class="save-state" role="status"></p>
       </div>
     </div>
+  </section>
 
-    <div class="sec-head sec-alerts">
-      <h2 id="alerts-title">알림</h2>
-    </div>
-    <div class="setting-group" aria-labelledby="alerts-title">
+  <section aria-labelledby="alerts-title">
+    <h2 id="alerts-title">알림</h2>
+    <div class="setting-group compact">
       {% for a in alerts %}
       <div class="setting" data-setting>
         <div class="setting-text">
@@ -133,6 +176,24 @@
       </div>
       {% endfor %}
     </div>
+
+    <h2 id="log-title" class="h2-next">변경 기록</h2>
+    <ol class="changes" data-limit="4"{% if not changes %} hidden{% endif %}>
+      {% for c in changes[:4] %}
+      <li{% if c.bot %} class="by-bot"{% endif %}><p>{{ c.text }}</p><span class="change-meta">{{ c.meta }}</span></li>
+      {% endfor %}
+    </ol>
+    {% if changes|length > 4 %}
+    <details class="more">
+      <summary>이전 기록 <span>{{ changes|length - 4 }}</span>건</summary>
+      <ol class="changes">
+        {% for c in changes[4:] %}
+        <li{% if c.bot %} class="by-bot"{% endif %}><p>{{ c.text }}</p><span class="change-meta">{{ c.meta }}</span></li>
+        {% endfor %}
+      </ol>
+    </details>
+    {% endif %}
+    {% if not changes %}<p class="empty changes-empty">변경 기록 없음</p>{% endif %}
   </section>
 
   <aside class="usage" aria-labelledby="usage-title">
@@ -141,17 +202,13 @@
       {{ stat('명령어 실행', usage.commands) }}
       {{ stat('사용한 사람', usage.users, '명') }}
       {{ stat('이모지 확대', usage.zooms) }}
-      <div class="stat">
-        <dt>오늘 명령어</dt>
-        <dd><span class="stat-value">{{ num(usage.today.value, '회') }}</span><span class="stat-note">어제 이 시각 {{ usage.today.same_time|number }}회, 어제 하루 {{ usage.today.yesterday|number }}회</span></dd>
-      </div>
     </dl>
 
     {{ trend(usage) }}
 
+    {% if by_command %}
     <section aria-labelledby="cmd-title">
       <div class="sec-head"><h2 id="cmd-title">명령어별 실행</h2></div>
-      {% if by_command %}
       <ul class="bars">
         {% for c in by_command %}
         <li>
@@ -161,32 +218,8 @@
         </li>
         {% endfor %}
       </ul>
-      {% else %}
-      <p class="empty">최근 30일 명령어 기록 없음</p>
-      {% endif %}
     </section>
-
-    <section aria-labelledby="log-title">
-      <div class="sec-head"><h2 id="log-title">변경 기록</h2></div>
-      <ol class="changes"{% if not changes %} hidden{% endif %}>
-        {% for c in changes %}
-        <li{% if c.bot %} class="by-bot"{% endif %}><p>{{ c.text }}</p><span class="change-meta">{{ c.meta }}</span></li>
-        {% endfor %}
-      </ol>
-      {% if not changes %}<p class="empty changes-empty">변경 기록 없음</p>{% endif %}
-    </section>
+    {% endif %}
   </aside>
-
-  <section class="info" aria-labelledby="info-title">
-    <h2 id="info-title">서버 정보</h2>
-    <dl class="facts">
-      <div><dt>소유자</dt><dd>{{ info.owner or '-' }}</dd></div>
-      <div><dt>만든 날</dt><dd>{{ info.created|numdate }}</dd></div>
-      <div><dt>몽실봇 추가</dt><dd>{{ guild.joined_at|numdate if guild.joined_at else '-' }}</dd></div>
-      <div><dt>부스트</dt><dd>{% if info.boosts %}{{ info.boosts }}개, {{ info.boost_tier }}레벨{% else %}없음{% endif %}</dd></div>
-      <div><dt>이모지</dt><dd>일반 {{ info.emojis }} / {{ info.emoji_limit }}<br>움직이는 {{ info.animated }} / {{ info.emoji_limit }}</dd></div>
-      <div><dt>/계정 등록 멤버</dt><dd>{% if info.registered is not none %}{{ info.registered }}명{% else %}-{% endif %}</dd></div>
-    </dl>
-  </section>
 </div>
 {% endblock %}

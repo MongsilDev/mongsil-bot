@@ -1,14 +1,15 @@
-/* 색은 몽실봇 캐릭터에서 뽑음. 남색 드레스가 바탕, 분홍 눈이 강조, 라벤더 머리가 보조 글자색 */
+/* 바탕은 labs.mongsil.dev와 같은 회색. 강조 분홍과 라벤더는 몽실봇 캐릭터의 눈과 머리 색 */
 :root {
-  --bg: #14162c;
-  --surface: #1b1e39;
-  --raised: #242847;
-  --raised-hover: #2c3155;
-  --line: #2d3258;
-  --line-strong: #3c4272;
-  --fg: #eeeef8;
-  --muted: #a3a5c4;
-  --faint: #888bb0;
+  --bg: #15161a;
+  --surface: #1d1f24;
+  --raised: #272a30;
+  --raised-hover: #30343b;
+  --line: #2c2f36;
+  --line-strong: #3d414a;
+  --fg: #e8e9ec;
+  --muted: #aab0ba;
+  --faint: #9096a1;
+  --rail: #101114;
   --rose: #e8508a;
   --lavender: #b9bbf2;
   --discord: #5865f2;
@@ -160,7 +161,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgb(20, 22, 44);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 
@@ -241,7 +242,7 @@ img {
   color: var(--fg);
 }
 
-/* 서버 줄. 디스코드 왼쪽 서버 목록과 같은 자리 */
+/* 왼쪽 서버 메뉴 */
 .shell {
   flex: 1;
   display: flex;
@@ -258,133 +259,78 @@ img {
 }
 
 .has-rail .shell {
-  background: linear-gradient(to right, #0f1124 71px, var(--line) 71px, var(--line) 72px, transparent 72px);
+  background: linear-gradient(to right, var(--rail) 247px, var(--line) 247px, var(--line) 248px, transparent 248px);
 }
 
-.rail {
+.side {
   position: sticky;
   top: 56px;
   flex: none;
-  width: 72px;
+  width: 248px;
   height: calc(100vh - 56px);
-  padding: 12px 0;
+  padding: 14px 10px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  gap: 2px;
   overflow-y: auto;
   scrollbar-width: none;
-  background: #0f1124;
+  background: var(--rail);
   border-right: 1px solid var(--line);
 }
 
-.rail hr {
+.side hr {
   flex: none;
-  width: 32px;
-  height: 2px;
-  margin: 2px 0;
+  width: calc(100% - 16px);
+  height: 1px;
+  margin: 8px;
   border: 0;
-  border-radius: 1px;
-  background: var(--line-strong);
+  background: var(--line);
 }
 
-.rail-item {
-  position: relative;
+.side-item {
   flex: none;
-  width: 44px;
-  height: 44px;
-}
-
-.rail-item img,
-.rail-glyph {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  object-fit: cover;
-  transition: border-radius 150ms var(--ease), background-color 150ms var(--ease), color 150ms var(--ease);
-}
-
-.rail-glyph {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--raised);
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.rail-item::before {
-  content: "";
-  position: absolute;
-  left: -14px;
-  top: 50%;
-  width: 4px;
-  height: 0;
-  border-radius: 0 4px 4px 0;
-  background: var(--fg);
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: height 150ms var(--ease);
-}
-
-.rail-item:hover img,
-.rail-item:hover .rail-glyph,
-.rail-item[aria-current] img,
-.rail-item[aria-current] .rail-glyph {
-  border-radius: 14px;
-}
-
-.rail-item:hover .rail-glyph {
-  color: var(--fg);
-}
-
-.rail-item[aria-current] .rail-glyph {
-  background: var(--rose);
-  color: var(--bg);
-}
-
-.rail-item:hover::before {
-  height: 20px;
-  opacity: 1;
-}
-
-.rail-item[aria-current]::before {
-  height: 36px;
-  opacity: 1;
-  background: var(--rose);
-}
-
-.rail-item:focus-visible {
-  outline: none;
-}
-
-.rail-item:focus-visible img,
-.rail-item:focus-visible .rail-glyph {
-  outline: 2px solid var(--rose);
-  outline-offset: 2px;
-}
-
-.rail-tip {
-  position: fixed;
-  left: 80px;
-  z-index: 20;
-  padding: 6px 10px;
+  gap: 11px;
+  height: 42px;
+  padding: 0 8px;
   border-radius: 6px;
-  background: #0b0c1c;
-  color: var(--fg);
-  font-size: 14px;
-  font-weight: 700;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  translate: 0 -38px;
-  transition: opacity 100ms;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.rail-item:hover .rail-tip,
-.rail-item:focus-visible .rail-tip {
-  opacity: 1;
+.side-item img,
+.side-glyph {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 30%;
+}
+
+.side-glyph {
+  display: grid;
+  place-items: center;
+  background: var(--raised);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.side-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-item:hover,
+.side-item[aria-current] {
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.side-item:focus-visible {
+  outline-offset: -2px;
 }
 
 /* 본문 */
@@ -395,6 +341,10 @@ img {
   max-width: 1120px;
   margin: 0 auto;
   padding: 40px 40px 96px;
+}
+
+.page-wide {
+  max-width: 1560px;
 }
 
 .page-head {
@@ -420,9 +370,8 @@ img {
 }
 
 .sec-head h2,
-.settings > h2,
-.usage > h2,
-.info > h2 {
+.detail > section > h2,
+.usage > h2 {
   font-size: 19px;
 }
 
@@ -431,12 +380,7 @@ img {
   font-size: 14px;
 }
 
-.split > .block + .block {
-  margin-top: 0;
-}
-
 .block + .block,
-.block + .split,
 .trend + .block,
 .score + .trend {
   margin-top: 48px;
@@ -630,6 +574,38 @@ img {
   font-size: 15px;
 }
 
+/* 첫 화면의 서버 관리 소개 */
+.manage {
+  margin-top: 88px;
+}
+
+.manage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0 32px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.manage-list li {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 20px 0;
+}
+
+.manage-list b {
+  font-size: 17px;
+}
+
+.manage-list span {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 /* 지금 이터널 리턴 */
 .now {
   margin-top: 88px;
@@ -811,20 +787,6 @@ img {
   font-size: 13px;
 }
 
-.progress {
-  display: block;
-  height: 4px;
-  background: var(--raised);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.progress i {
-  display: block;
-  height: 100%;
-  background: var(--rose);
-}
-
 .score-6 {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
@@ -902,7 +864,7 @@ img {
 .glist-head,
 .grow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 150px 16px;
+  grid-template-columns: minmax(0, 1fr) 110px 120px 150px 16px;
   align-items: center;
   gap: 16px;
 }
@@ -982,7 +944,7 @@ a.grow:hover {
   align-items: center;
   justify-content: center;
   background: var(--raised);
-  color: var(--lavender);
+  color: var(--muted);
   font-size: 14px;
   font-weight: 700;
 }
@@ -990,9 +952,10 @@ a.grow:hover {
 /* 서버 상세 */
 .guild-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 18px;
-  margin-bottom: 40px;
+  margin-bottom: 36px;
 }
 
 .guild-head h1 {
@@ -1003,18 +966,14 @@ a.grow:hover {
   border-radius: 22px;
 }
 
-.guild-head.has-banner {
-  flex-wrap: wrap;
-}
-
 .guild-head > div {
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
 .guild-banner {
   width: 100%;
-  height: 160px;
+  height: 140px;
   object-fit: cover;
   border-radius: 8px;
   margin-bottom: 4px;
@@ -1028,32 +987,22 @@ a.grow:hover {
 
 .detail {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  grid-template-areas:
-    "settings usage"
-    "info usage";
-  grid-template-rows: auto 1fr;
-  gap: 48px 56px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 340px;
+  gap: 40px 48px;
   align-items: start;
 }
 
-.settings {
-  grid-area: settings;
-}
-
 .usage {
-  grid-area: usage;
   display: grid;
   gap: 36px;
 }
 
-.info {
-  grid-area: info;
+.detail > section > h2 {
+  margin-bottom: 14px;
 }
 
-.settings > h2,
-.info > h2 {
-  margin-bottom: 14px;
+.detail > section > .h2-next {
+  margin-top: 40px;
 }
 
 .usage > h2 {
@@ -1061,6 +1010,7 @@ a.grow:hover {
 }
 
 .setting-group {
+  container-type: inline-size;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1105,8 +1055,180 @@ a.grow:hover {
   gap: 8px;
 }
 
-.sec-alerts {
-  margin-top: 40px;
+/* 알림처럼 줄이 많은 묶음 */
+.compact .setting {
+  padding: 11px 22px;
+}
+
+.compact .setting h3 {
+  font-size: 16px;
+}
+
+.compact .setting-text p {
+  margin-top: 1px;
+  font-size: 14px;
+}
+
+@container (max-width: 560px) {
+  .setting:has(.select-hour) .controls {
+    grid-column: 1 / -1;
+  }
+
+  .setting:has(.select-hour) .controls .select:first-child {
+    flex: 1;
+    width: auto;
+  }
+
+  .setting > .select {
+    width: 168px;
+  }
+
+  .compact .controls .select:only-child {
+    width: 200px;
+  }
+}
+
+/* 입장 역할 */
+.rolepick {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 4px 0 11px;
+  border-radius: 16px;
+  background: var(--raised);
+  font-size: 14px;
+}
+
+.role-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-chip i,
+.role-opt i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.role-chip button {
+  all: unset;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.role-chip button:hover {
+  background: var(--raised-hover);
+  color: var(--fg);
+}
+
+.role-chip button:focus-visible {
+  outline: 2px solid var(--rose);
+}
+
+.role-add summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  color: var(--muted);
+  font-size: 14px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.role-add summary::-webkit-details-marker {
+  display: none;
+}
+
+.role-add summary::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='M6 1.5v9M1.5 6h9' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.role-add summary:hover,
+.role-add[open] summary {
+  color: var(--fg);
+  background: var(--raised);
+}
+
+.role-list {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  top: calc(100% + 6px);
+  width: min(340px, 100%);
+  max-height: 264px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.role-opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.role-opt:hover:not(.is-locked) {
+  background: var(--raised-hover);
+}
+
+.role-opt input {
+  accent-color: var(--rose);
+}
+
+.role-opt span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-opt small {
+  flex: none;
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.role-opt.is-locked {
+  color: var(--faint);
+  cursor: not-allowed;
 }
 
 .setting-note {
@@ -1575,6 +1697,26 @@ a.grow:hover {
   font-size: 12.5px;
 }
 
+.more summary {
+  width: fit-content;
+  padding: 12px 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.more summary:hover {
+  color: var(--fg);
+}
+
+.more[open] summary {
+  margin-bottom: 4px;
+}
+
+.more .changes {
+  border-top: 1px solid var(--line);
+}
+
 .ledger {
   border-top: 1px solid var(--line-strong);
 }
@@ -1608,16 +1750,15 @@ a.grow:hover {
   font-size: 13px;
 }
 
+/* 머리 오른쪽의 서버 정보 */
 .facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 32px;
-  border-top: 1px solid var(--line-strong);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 32px;
 }
 
-.facts div {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+.nb {
+  white-space: nowrap;
 }
 
 .facts dt {
@@ -1864,10 +2005,16 @@ a.grow:hover {
   color: var(--bad);
 }
 
-.split {
+.adm {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 48px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 48px 56px;
+  align-items: start;
+  margin-top: 48px;
+}
+
+.adm > div > * + * {
+  margin-top: 48px;
 }
 
 .rank-list,
@@ -2024,6 +2171,34 @@ a.grow:hover {
   color: var(--fg);
 }
 
+@media (max-width: 1599px) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .detail > .usage {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 36px 48px;
+    align-items: start;
+    margin-top: 8px;
+  }
+
+  .detail > .usage > h2 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 1359px) {
+  .adm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manage-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1100px) {
   .score-6 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2031,7 +2206,16 @@ a.grow:hover {
 
   .detail {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "settings" "usage" "info";
+  }
+
+  .detail > .usage {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 0;
+  }
+
+  .facts {
+    flex-basis: 100%;
   }
 
   .demo {
@@ -2061,6 +2245,63 @@ a.grow:hover {
   .now-row .season {
     grid-column: 1 / -1;
     margin-top: 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .shell {
+    flex-direction: column;
+  }
+
+  .has-rail .shell {
+    background: none;
+  }
+
+  .side {
+    z-index: 9;
+    width: auto;
+    height: auto;
+    padding: 10px 16px;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .side hr {
+    width: 2px;
+    height: 28px;
+    margin: 0 2px;
+  }
+
+  .side-item {
+    height: 40px;
+    padding: 0;
+    background: none;
+  }
+
+  .side-item img,
+  .side-glyph {
+    width: 40px;
+    height: 40px;
+    font-size: 13px;
+  }
+
+  .side-item[aria-current] img,
+  .side-item[aria-current] .side-glyph {
+    outline: 2px solid var(--rose);
+    outline-offset: 2px;
+  }
+
+  .side-item:focus-visible {
+    outline-offset: 2px;
+  }
+
+  .side-name {
+    display: none;
   }
 }
 
@@ -2131,66 +2372,6 @@ a.grow:hover {
     padding: 6px 8px;
   }
 
-
-  .shell {
-    flex-direction: column;
-  }
-
-  .has-rail .shell {
-    background: none;
-  }
-
-  .rail {
-    position: sticky;
-    top: 56px;
-    z-index: 9;
-    width: auto;
-    height: auto;
-    padding: 10px 16px;
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .rail-item,
-  .rail-item img,
-  .rail-glyph {
-    width: 40px;
-    height: 40px;
-  }
-
-  .rail hr {
-    width: 2px;
-    height: 28px;
-    margin: 0 2px;
-  }
-
-  .rail-item::before {
-    left: 50%;
-    top: auto;
-    bottom: -10px;
-    width: 0;
-    height: 3px;
-    border-radius: 3px 3px 0 0;
-    transform: translateX(-50%);
-    transition: width 150ms var(--ease);
-  }
-
-  .rail-item:hover::before {
-    height: 3px;
-    width: 16px;
-  }
-
-  .rail-item[aria-current]::before {
-    height: 3px;
-    width: 28px;
-  }
-
-  .rail-tip {
-    display: none;
-  }
 
   .page {
     padding: 28px 16px 72px;
@@ -2399,15 +2580,52 @@ a.grow:hover {
     padding: 12px 4px;
   }
 
-  .facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 20px;
+  .manage {
+    margin-top: 56px;
   }
 
-  .split {
+  .manage-list {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .manage-list li {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .compact .setting {
+    padding: 14px 22px;
+  }
+
+  .role-chip {
+    height: 38px;
+    padding-left: 13px;
+  }
+
+  .role-chip button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .role-add summary {
+    height: 38px;
+  }
+
+  .role-opt {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .seg label {
+    flex: 1 1 auto;
+  }
+
+  .seg span {
+    padding: 6px 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

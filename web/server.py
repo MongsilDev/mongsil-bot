@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,7 +21,7 @@ import markupsafe
 from aiohttp import web
 
 from commands.alerts import channel_ok, hour_label
-from utils import accounts, guild_settings
+from utils import accounts, guild_settings, join_roles
 from utils.config import config
 from utils.errors import BotError
 from utils.emoji_zoom import load_disabled_servers, save_disabled_servers, schedule_webhook_removal
@@ -70,7 +71,7 @@ SCOPES = {
     'command_scope': ('command_mode', 'command_channels', ('all', 'only')),
 }
 INVITE_DAYS = (0, 1, 3, 7, 30)
-SOURCES = {'dashboard': '대시보드', 'discord': '디스코드', 'bot': '자동'}
+SOURCES = {'discord': '디스코드', 'bot': '자동'}
 
 client: discord.Client = None
 base_url = ''
@@ -597,8 +598,6 @@ async def index(request: web.Request):
     now = datetime.now(KST)
     if live.get('season_end'):
         live['season_days'] = (live['season_end'].date() - now.date()).days
-        span = (live['season_end'] - live['season_start']).total_seconds()
-        live['season_pct'] = max(0, min(100, (now - live['season_start']).total_seconds() / span * 100)) if span else 0
     series = live.get('players_series') or []
     if len(series) > 1:
         hi, lo = max(series), min(series)
@@ -641,7 +640,8 @@ async def servers(request: web.Request):
         guild = client.get_guild(gid)
         if guild:
             item.update(members=guild.member_count, usage=usage.get(gid, 0), zooms=zooms.get(gid, 0),
-                        zoom_on=gid not in disabled)
+                        zoom_on=gid not in disabled,
+                        alerts=sum(1 for key in guild_settings.ALERT_NAMES if guild_settings.get(gid, key)))
             joined.append(item)
         else:
             item['invite'] = f'/invite?guild={gid}'
@@ -651,11 +651,12 @@ async def servers(request: web.Request):
     return render(request, 'servers.html', joined=joined, others=others, rail=joined)
 
 
-async def verify_manager(request: web.Request, guild: discord.Guild) -> None:
-    """설정 저장 직전에 봇 토큰으로 권한을 다시 확인. 서버 목록 캐시가 늦게 갱신돼도 권한을 잃은 유저의 저장은 거부됨"""
+async def verify_manager(request: web.Request, guild: discord.Guild) -> discord.Member | None:
+    """설정 저장 직전에 봇 토큰으로 권한을 다시 확인. 서버 목록 캐시가 늦게 갱신돼도 권한을 잃은 유저의 저장은 거부됨.
+    소유자는 조회 없이 None을 반환"""
     user_id = request['session']['user_id']
     if guild.owner_id == user_id:
-        return
+        return None
     try:
         member = await guild.fetch_member(user_id)
     except discord.NotFound:
@@ -663,6 +664,7 @@ async def verify_manager(request: web.Request, guild: discord.Guild) -> None:
     perms = member.guild_permissions
     if not (perms.administrator or perms.manage_guild):
         raise web.HTTPForbidden(text='권한 없음')
+    return member
 
 
 async def managed_guild(request: web.Request) -> discord.Guild:
@@ -741,11 +743,22 @@ def channel_names(guild: discord.Guild, ids) -> str:
     return ", ".join(names[:3]) + (f" 외 {len(names) - 3}개" if len(names) > 3 else "")
 
 
+# 한글 채움 문자와 점자 빈칸은 범주가 글자(Lo, So)라 따로 적음
+BLANK = {'\u3164', '\u115f', '\u1160', '\uffa0', '\u2800'}
+
+
+def visible(name) -> str:
+    """보이지 않는 문자로만 된 이름은 빈 문자열로 돌려줌"""
+    name = (name or '').strip()
+    seen = any(unicodedata.category(c) not in ('Cf', 'Cc', 'Zs', 'Zl', 'Zp', 'Mn') and c not in BLANK for c in name)
+    return name if seen else ''
+
+
 def change_entry(row) -> dict:
     who = row['user_name'] or '몽실봇'
     when = datetime.fromtimestamp(row['ts'], KST)
-    return {'text': row['text'], 'meta': f"{who}, {SOURCES.get(row['source'], row['source'])}, {shortdate(when)}",
-            'bot': row['source'] == 'bot'}
+    meta = [who, SOURCES.get(row['source']), shortdate(when)]
+    return {'text': row['text'], 'meta': ", ".join(m for m in meta if m), 'bot': row['source'] == 'bot'}
 
 
 def alert_rows(guild: discord.Guild) -> list[dict]:
@@ -766,6 +779,19 @@ def alert_rows(guild: discord.Guild) -> list[dict]:
         # 삭제됐거나 볼 수 없는 채널은 고르기 목록에 없어 따로 표시
         missing = bool(cid) and not (isinstance(channel, discord.TextChannel) and channel.permissions_for(guild.me).view_channel)
         rows.append({'key': key, 'name': name, 'desc': desc, 'channel': cid, 'problem': problem, 'missing': missing})
+    return rows
+
+
+def role_rows(guild: discord.Guild) -> list[dict]:
+    """입장 역할로 고를 수 있는 역할. 서버의 역할 순서"""
+    picked = guild_settings.get(guild.id, 'join_roles')
+    rows = []
+    for role in sorted(guild.roles, reverse=True):
+        why = join_roles.problem(role)
+        if why == 'managed':
+            continue
+        rows.append({'id': role.id, 'name': role.name, 'color': f'#{role.color.value:06x}' if role.color.value else None,
+                     'picked': role.id in picked, 'locked': join_roles.REASONS[why][0] if why else None})
     return rows
 
 
@@ -834,6 +860,9 @@ async def server_detail(request: web.Request):
         invite_days=guild_settings.get(guild.id, 'invite_days'),
         invite_options=INVITE_DAYS,
         can_invites=perms.manage_guild,
+        roles=role_rows(guild),
+        role_limit=join_roles.MAX_ROLES,
+        can_roles=perms.manage_roles,
         alerts=alert_rows(guild),
         cut_hour=guild_settings.get(guild.id, 'cut_hour'),
         hours=[(h, hour_label(h)) for h in range(24)],
@@ -889,7 +918,7 @@ async def save_setting(request: web.Request):
         raise web.HTTPBadRequest()
     if not isinstance(body, dict):
         raise web.HTTPBadRequest()
-    await verify_manager(request, guild)
+    member = await verify_manager(request, guild)
     key, value = body.get('key'), body.get('value')
 
     def refuse(message: str, status: int = 409):
@@ -925,6 +954,14 @@ async def save_setting(request: web.Request):
             return refuse("몽실봇에 서버 관리 권한이 없어 초대 링크를 정리할 수 없습니다. 권한을 준 뒤 다시 시도해주세요.")
         changes = [(key, days)]
         text = f"초대 링크 정리: {days}일" if days else "초대 링크 정리: 끔"
+    elif key == 'join_roles':
+        if not isinstance(value, list) or None in (ids := [as_int(v) for v in value]):
+            raise web.HTTPBadRequest()
+        ids, error = join_roles.review(guild, ids, member)
+        if error:
+            return refuse(error)
+        changes = [(key, ids)]
+        text = join_roles.label(guild, ids)
     elif key in guild_settings.ALERT_NAMES:
         cid = as_int(value)
         name = guild_settings.ALERT_NAMES[key]
@@ -993,7 +1030,9 @@ async def admin(request: web.Request):
         if g is None:
             last = db.execute("SELECT name FROM guild_events WHERE guild_id = ? AND name IS NOT NULL ORDER BY ts DESC LIMIT 1",
                               (gid,)).fetchone()
-        top_guilds.append({'id': gid, 'name': g.name if g else (last[0] if last else '이름을 모르는 서버'), 'icon': guild_icon(gid, g.icon and g.icon.key) if g else None,
+        known = g.name if g else (last[0] if last else None)
+        top_guilds.append({'id': gid, 'name': '이름을 모르는 서버' if known is None else visible(known) or '이름 없는 서버',
+                           'icon': guild_icon(gid, g.icon and g.icon.key) if g else None,
                            'members': g.member_count if g else None, 'count': count, 'zooms': zoom_by_guild.get(gid, 0),
                            'bar': round(count / by_guild.most_common(1)[0][1] * 100, 1), 'gone': g is None})
 
@@ -1001,6 +1040,7 @@ async def admin(request: web.Request):
         "SELECT ts, guild_id, name, members, kind FROM guild_events ORDER BY ts DESC LIMIT 12").fetchall()]
     for e in events:
         e['when'] = datetime.fromtimestamp(e['ts'], KST)
+        e['name'] = visible(e['name'])
     joins = db.execute("SELECT COUNT(*) FROM guild_events WHERE kind = 'join' AND ts >= ?", (since,)).fetchone()[0]
     leaves = db.execute("SELECT COUNT(*) FROM guild_events WHERE kind = 'leave' AND ts >= ?", (since,)).fetchone()[0]
     stamp = datetime.now(KST)

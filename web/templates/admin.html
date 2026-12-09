@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_chart.html" import guild_icon, stat, trend, num %}
 {% block title %}운영 현황 - 몽실봇{% endblock %}
+{% block main_class %}page page-wide{% endblock %}
 {% block main %}
 <header class="page-head">
   <h1>운영 현황</h1>
@@ -34,6 +35,8 @@
 
 {{ trend(usage) }}
 
+<div class="adm">
+<div>
 <section class="block" aria-labelledby="cmd-title">
   <div class="sec-head"><h2 id="cmd-title">명령어</h2><p class="sec-meta">최근 30일</p></div>
   {% if commands %}
@@ -63,8 +66,9 @@
   <p class="empty">기록 없음</p>
   {% endif %}
 </section>
+</div>
 
-<div class="split">
+<div>
   <section class="block" aria-labelledby="top-title">
     <div class="sec-head"><h2 id="top-title">많이 쓰는 서버</h2><p class="sec-meta">30일 명령어 순</p></div>
     {% if top_guilds %}
@@ -93,7 +97,7 @@
       {% for e in events %}
       <li class="{{ e.kind }}">
         <span class="tl-kind">{{ '참가' if e.kind == 'join' else '퇴장' }}</span>
-        <span class="tl-name">{{ e.name or e.guild_id }}{% if e.members %}<span class="tl-members">{{ e.members|number }}명</span>{% endif %}</span>
+        <span class="tl-name">{{ e.name or '이름 없는 서버' }}{% if e.members %}<span class="tl-members">{{ e.members|number }}명</span>{% endif %}</span>
         <time datetime="{{ e.when.isoformat() }}">{{ e.when|shortdate }}</time>
       </li>
       {% endfor %}
@@ -102,5 +106,6 @@
     <p class="empty">변동 없음</p>
     {% endif %}
   </section>
+</div>
 </div>
 {% endblock %}

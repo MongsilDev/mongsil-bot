@@ -44,6 +44,19 @@
   </div>
 </section>
 
+<section class="manage" aria-labelledby="manage-title">
+  <div class="sec-head">
+    <h2 id="manage-title">서버 관리</h2>
+  </div>
+  <ul class="manage-list">
+    <li><b>알림</b><span>새소식, 패치노트, E스포츠, 이벤트, 공식 방송, 개발 일지, 매일 이터컷</span></li>
+    <li><b>이모지 확대</b><span>커스텀 이모지 하나만 보낸 메시지를 큰 이미지로 바꿈</span></li>
+    <li><b>입장 역할</b><span>새로 들어온 멤버에게 역할 지급</span></li>
+    <li><b>오래된 초대 링크 정리</b></li>
+    <li><b>명령어 채널</b></li>
+  </ul>
+</section>
+
 {% if live %}
 <section class="now" aria-labelledby="now-title">
   <div class="sec-head">
@@ -84,7 +97,6 @@
       <dt>시즌 종료</dt>
       <dd class="now-value"><span class="n">{{ 'D-' ~ live.season_days if live.season_days > 0 else 'D-day' }}</span></dd>
       <dd class="season">
-        <span class="progress" role="img" aria-label="시즌 진행 {{ '%.0f'|format(live.season_pct) }}%"><i style="width:{{ '%.1f'|format(live.season_pct) }}%"></i></span>
         <span>{{ live.season_start.month }}월 {{ live.season_start.day }}일부터 {{ live.season_end.month }}월 {{ live.season_end.day }}일까지</span>
       </dd>
     </div>
