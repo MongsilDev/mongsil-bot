@@ -39,6 +39,7 @@ DEFAULTS: Dict[str, Any] = {
     'command_mode': 'all',
     'command_channels': [],
     'invite_days': 0,
+    'join_roles': [],
     'alert_news': 0,
     'alert_patch': 0,
     'alert_esports': 0,

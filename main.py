@@ -93,10 +93,11 @@ setup_logging(level="INFO", log_file=os.getenv("LOG_FILE"))
 logger = get_logger()
 
 # Initialize bot
-# members 인텐트는 켜지 않는다. 유일한 용도가 /정보 유저 수 중복 제거였는데
-# 그 대가로 기동 시 길드 청킹에 4분 30초가 걸렸다.
+# members 인텐트는 입장 역할의 멤버 입장과 규칙 동의 이벤트에만 쓴다.
+# 기동 때 길드 청킹에 4분 30초가 걸렸어서 ERClient가 청킹을 끈다.
 intents = discord.Intents.default()
 intents.message_content = True
+intents.members = True
 intents.presences = False
 
 # 음성 기능을 쓰지 않아 PyNaCl, davey 미설치 경고를 끔

@@ -32,7 +32,7 @@ class ERClient(commands.Bot):
 
         # 게임 닉네임이나 공식 사이트 제목에 섞인 멘션이 알림을 보내지 않게 allowed_mentions 기본값을 none으로 지정
         super().__init__(command_prefix="!", intents=intents, activity=discord.Game(name="이터널 리턴"),
-                         allowed_mentions=discord.AllowedMentions.none())
+                         allowed_mentions=discord.AllowedMentions.none(), chunk_guilds_at_startup=False)
 
         # data 디렉토리 생성
         os.makedirs("data", exist_ok=True)

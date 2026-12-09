@@ -15,7 +15,7 @@ from utils.logging_config import get_logger
 from utils.emoji_zoom import load_disabled_servers, save_disabled_servers, schedule_webhook_removal
 from utils.emojis import EMOJIS
 from commands.alerts import channel_ok, hour_label
-from utils import guild_settings, usage_db, visual
+from utils import guild_settings, join_roles, usage_db, visual
 
 logger = get_logger('설정')
 
@@ -61,9 +61,14 @@ class SettingsView(CooldownLayoutView):
             accessory=ui.Button(style=discord.ButtonStyle.danger if is_enabled else discord.ButtonStyle.success,
                                 label="끄기" if is_enabled else "켜기", custom_id="toggle_emoji")))
         days = guild_settings.get(gid, 'invite_days')
+        roles = guild_settings.get(gid, 'join_roles')
         container.add_item(ui.TextDisplay(
             f"**명령어 채널** {scope_text(gid, 'command')}\n"
-            f"**초대 링크 정리** {f'{days}일 지난 링크 삭제' if days else '꺼짐'}"))
+            f"**초대 링크 정리** {f'{days}일 지난 링크 삭제' if days else '꺼짐'}\n"
+            f"**입장 역할** {', '.join(f'<@&{r}>' for r in roles) if roles else '꺼짐'}"))
+        container.add_item(ui.ActionRow(ui.RoleSelect(
+            custom_id="join_roles", placeholder="입장 역할 선택", min_values=0, max_values=join_roles.MAX_ROLES,
+            default_values=[discord.SelectDefaultValue(id=r, type=discord.SelectDefaultValueType.role) for r in roles])))
 
         container.add_item(ui.Separator())
         container.add_item(ui.TextDisplay("### 알림"))
@@ -96,7 +101,7 @@ class SettingsView(CooldownLayoutView):
 
         custom_id = interaction.data.get("custom_id", "")
         key = custom_id.removeprefix("alert:")
-        if custom_id != "toggle_emoji" and key not in guild_settings.ALERT_NAMES:
+        if custom_id not in ("toggle_emoji", "join_roles") and key not in guild_settings.ALERT_NAMES:
             await interaction.response.defer()
             return False
 
@@ -106,6 +111,8 @@ class SettingsView(CooldownLayoutView):
 
         if custom_id == "toggle_emoji":
             text = await self.toggle_zoom(interaction)
+        elif custom_id == "join_roles":
+            text = await self.set_join_roles(interaction)
         else:
             text = await self.set_alert(interaction, key)
         if text is None:
@@ -154,6 +161,21 @@ class SettingsView(CooldownLayoutView):
             return None
         return text
 
+    async def set_join_roles(self, interaction: Interaction):
+        ids, error = join_roles.review(interaction.guild, [int(v) for v in interaction.data.get('values', [])], interaction.user)
+        if not error and ids == guild_settings.get(self.guild_id, 'join_roles'):
+            await interaction.response.defer()
+            return None
+        if not error and not guild_settings.put(self.guild_id, 'join_roles', ids):
+            error = "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."
+        if error:
+            # 선택 메뉴에 저장되지 않은 선택이 남지 않게 카드를 먼저 되돌림
+            self.build_layout()
+            await interaction.response.edit_message(view=self)
+            await interaction.followup.send(view=create_error_layout(error), ephemeral=True)
+            return None
+        return join_roles.label(interaction.guild, ids)
+
 
 class Settings(commands.Cog):
     def __init__(self, client: ERClient):
@@ -173,6 +195,26 @@ class Settings(commands.Cog):
         view = SettingsView(interaction.guild_id, interaction.channel_id)
         view.message = await sent_message(interaction, await interaction.response.send_message(view=view, ephemeral=True))
         mark_shown(interaction)
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member):
+        await join_roles.joined(member)
+
+    @commands.Cog.listener()
+    async def on_member_update(self, before: discord.Member, after: discord.Member):
+        await join_roles.updated(before, after)
+
+    @commands.Cog.listener()
+    async def on_raw_member_remove(self, payload: discord.RawMemberRemoveEvent):
+        join_roles.left(payload.guild_id, payload.user.id)
+
+    @commands.Cog.listener()
+    async def on_guild_role_delete(self, role: discord.Role):
+        join_roles.role_deleted(role)
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        await join_roles.recheck(self.client)
 
 async def setup(client: ERClient):
     """명령어를 등록합니다."""
