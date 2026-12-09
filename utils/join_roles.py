@@ -53,7 +53,7 @@ def problem(role: discord.Role) -> Optional[str]:
 
 def label(guild: discord.Guild, ids: List[int]) -> str:
     names = [r.name for r in map(guild.get_role, ids) if r]
-    return "입장 역할: " + (", ".join(names) if names else "끔")
+    return "입장 역할: " + (", ".join(names) if names else "없음")
 
 
 def review(guild: discord.Guild, ids: List[int], member: Optional[discord.Member]) -> Tuple[List[int], Optional[str]]:

@@ -1748,7 +1748,6 @@ a.grow:hover {
   text-align: right;
 }
 
-.stat .delta,
 .stat .stat-note {
   grid-column: 1 / -1;
   font-size: 13px;
@@ -2333,11 +2332,10 @@ a.grow:hover {
 }
 
 @media (max-width: 760px) {
-  /* 줄이 바뀌어도 칸이 세로로 맞게 3열 */
+  /* 서버마다 내용 길이가 달라도 열 위치가 같게 비율로 고정. 가운데 열은 이모지 수가 길어 넓힘 */
   .facts {
     display: grid;
-    grid-template-columns: repeat(3, auto);
-    justify-content: start;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
     gap: 10px 16px;
   }
 

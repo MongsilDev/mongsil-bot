@@ -82,6 +82,10 @@ class ReviewTest(unittest.TestCase):
     def test_sorted_by_role_order(self):
         self.assertEqual(join_roles.review(self.guild, [10, 12, 11, 12], None), ([12, 11, 10], None))
 
+    def test_label(self):
+        self.assertEqual(join_roles.label(self.guild, [12, 10]), '입장 역할: 역할12, 역할10')
+        self.assertEqual(join_roles.label(self.guild, []), '입장 역할: 없음')
+
     def test_limit(self):
         ids, error = join_roles.review(self.guild, [10, 11, 12, 13, 14, 15], None)
         self.assertEqual(ids, [])
