@@ -197,29 +197,19 @@ class GiveTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_recheck(self):
         now = int(time.time())
-        rows = [(GUILD, 100, now), (GUILD, 101, now), (GUILD, 102, now), (GUILD, 103, now - join_roles.PENDING_KEEP - 1)]
+        rows = [(GUILD, 100, now), (GUILD, 101, now), (GUILD, 102, now), (GUILD, 103, now - join_roles.PENDING_KEEP - 1),
+                (8, 200, now)]
         db.executemany("INSERT INTO join_pending VALUES (?, ?, ?)", rows)
         join_roles._waiting.update((g, u) for g, u, _ in rows)
         agreed, still = member(self.guild, uid=100), member(self.guild, uid=101, pending=True)
         self.guild.found = [agreed, still]
-        await join_roles.recheck(SimpleNamespace(get_guild=lambda gid: self.guild))
+        join_roles.expire()
+        await join_roles.recheck(self.guild)
         self.assertEqual(self.given(agreed), [12, 10])
         still.add_roles.assert_not_awaited()
-        # 102는 서버를 나갔고 103은 보관 기간이 지남
-        self.assertEqual(waiting(), [101])
-        self.assertEqual(join_roles._waiting, {(GUILD, 101)})
-
-    async def test_recheck_one_guild(self):
-        now = int(time.time())
-        db.executemany("INSERT INTO join_pending VALUES (?, ?, ?)", [(GUILD, 100, now), (8, 200, now)])
-        join_roles._waiting.update({(GUILD, 100), (8, 200)})
-        agreed = member(self.guild, uid=100)
-        self.guild.found = [agreed]
-        seen = []
-        await join_roles.recheck(SimpleNamespace(get_guild=lambda gid: seen.append(gid) or self.guild), self.guild)
-        self.assertEqual(seen, [GUILD])
-        self.assertEqual(self.given(agreed), [12, 10])
-        self.assertEqual(join_roles._waiting, {(8, 200)})
+        # 102는 서버를 나갔고 103은 보관 기간이 지남. 200은 다른 서버라 그대로
+        self.assertEqual(waiting(), [101, 200])
+        self.assertEqual(join_roles._waiting, {(GUILD, 101), (8, 200)})
 
 
 class SettingsCardTest(unittest.IsolatedAsyncioTestCase):

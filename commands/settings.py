@@ -214,12 +214,12 @@ class Settings(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
-        await join_roles.recheck(self.client)
+        join_roles.expire()
 
     @commands.Cog.listener()
     async def on_guild_available(self, guild: discord.Guild):
-        # 연결 뒤에 늦게 열린 서버는 on_ready의 확인에서 빠짐
-        await join_roles.recheck(self.client, guild)
+        # 연결할 때마다 서버별로 불리고, 장애로 늦게 열린 서버에도 불림
+        await join_roles.recheck(guild)
 
 async def setup(client: ERClient):
     """명령어를 등록합니다."""

@@ -3,7 +3,7 @@
 """
 import asyncio
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import List, Optional, Set, Tuple
 
 import discord
 
@@ -136,32 +136,25 @@ def role_deleted(role: discord.Role) -> None:
         guild_settings.log(role.guild.id, f"입장 역할: {role.name} 역할이 삭제돼 뺌", source='bot')
 
 
-async def recheck(bot: discord.Client, only: Optional[discord.Guild] = None) -> None:
-    """캐시에 없는 멤버는 on_member_update가 불리지 않아, 연결할 때마다 기다리는 멤버를 캐시에 올리고 그사이 동의한 멤버에게 지급.
-    only를 주면 그 서버만 확인"""
+def expire() -> None:
     db.execute("DELETE FROM join_pending WHERE ts < ?", (int(time.time()) - PENDING_KEEP,))
-    kept = {(r['guild_id'], r['user_id']) for r in db.execute("SELECT guild_id, user_id FROM join_pending")}
-    _waiting.intersection_update(kept)
-    by_guild: Dict[int, List[int]] = {}
-    for guild_id, user_id in kept:
-        by_guild.setdefault(guild_id, []).append(user_id)
-    for guild_id, user_ids in by_guild.items():
-        if only is not None and guild_id != only.id:
+    _waiting.intersection_update({(r['guild_id'], r['user_id']) for r in db.execute("SELECT guild_id, user_id FROM join_pending")})
+
+
+async def recheck(guild: discord.Guild) -> None:
+    """캐시에 없는 멤버는 on_member_update가 불리지 않아, 서버가 열릴 때마다 기다리는 멤버를 캐시에 올리고 그사이 동의한 멤버에게 지급"""
+    user_ids = [u for g, u in _waiting if g == guild.id]
+    for i in range(0, len(user_ids), 100):
+        part = user_ids[i:i + 100]
+        try:
+            found = {m.id: m for m in await guild.query_members(user_ids=part, limit=100, cache=True)}
+        except (asyncio.TimeoutError, discord.DiscordException) as e:
+            logger.warning(f"동의 대기 멤버 조회 실패: {guild.id} {type(e).__name__}: {e}")
             continue
-        guild = bot.get_guild(guild_id)
-        if guild is None or guild.unavailable:
-            continue
-        for i in range(0, len(user_ids), 100):
-            part = user_ids[i:i + 100]
-            try:
-                found = {m.id: m for m in await guild.query_members(user_ids=part, limit=100, cache=True)}
-            except (asyncio.TimeoutError, discord.DiscordException) as e:
-                logger.warning(f"동의 대기 멤버 조회 실패: {guild_id} {type(e).__name__}: {e}")
+        for user_id in part:
+            member = found.get(user_id)
+            if (guild.id, user_id) not in _waiting or (member and member.pending):
                 continue
-            for user_id in part:
-                member = found.get(user_id)
-                if (guild_id, user_id) not in _waiting or (member and member.pending):
-                    continue
-                _release(guild_id, user_id)
-                if member:
-                    await give(member)
+            _release(guild.id, user_id)
+            if member:
+                await give(member)
