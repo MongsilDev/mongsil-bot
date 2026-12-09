@@ -45,7 +45,7 @@
     </p>
   </div>
   <dl class="facts">
-    <div><dt>소유자</dt><dd>{{ info.owner or '-' }}</dd></div>
+    <div><dt>소유자</dt><dd class="fact-owner">{{ info.owner or '-' }}</dd></div>
     <div><dt>만든 날</dt><dd>{{ info.created|numdate }}</dd></div>
     <div><dt>몽실봇 추가</dt><dd>{{ guild.joined_at|numdate if guild.joined_at else '-' }}</dd></div>
     <div><dt>부스트</dt><dd>{% if info.boosts %}{{ info.boosts }}개, {{ info.boost_tier }}레벨{% else %}없음{% endif %}</dd></div>
@@ -158,7 +158,7 @@
             {% for g in alert_channels %}
             {% if g.name %}<optgroup label="{{ g.name }}">{% endif %}
             {% for c in g.channels %}
-            <option value="{{ c.id }}"{% if c.id == a.channel %} selected{% endif %}># {{ c.name }}</option>
+            <option value="{{ c.id }}"{% if c.id == a.channel %} selected{% endif %}>#{{ c.name }}</option>
             {% endfor %}
             {% if g.name %}</optgroup>{% endif %}
             {% endfor %}

@@ -5,19 +5,19 @@
 {% block main %}
 <header class="page-head">
   <h1>운영 현황</h1>
-  <p class="sec-meta">{{ stamp }} 기준, 업타임 {{ uptime|duration }}</p>
+  <p class="sec-meta">{{ stamp }} 기준{% if uptime %}, 업타임 {{ uptime|duration }}{% endif %}</p>
 </header>
 
 <dl class="score score-6" aria-label="요약">
   <div class="score-cell">
     <dt>서버</dt>
     <dd class="score-value">{{ num(guild_count, '개') }}</dd>
-    <dd class="stat-note">30일 참가 {{ joins }}회, 퇴장 {{ leaves }}회</dd>
+    <dd class="stat-note"><span class="nb">30일 참가 {{ joins }}회,</span> <span class="nb">퇴장 {{ leaves }}회</span></dd>
   </div>
   <div class="score-cell">
     <dt>오늘 명령어</dt>
     <dd class="score-value">{{ num(usage.today.value, '회') }}</dd>
-    <dd class="stat-note">어제 이 시각 {{ usage.today.same_time|number }}회, 어제 하루 {{ usage.today.yesterday|number }}회</dd>
+    <dd class="stat-note"><span class="line">어제 이 시각 {{ usage.today.same_time|number }}회</span><span class="line">어제 하루 {{ usage.today.yesterday|number }}회</span></dd>
   </div>
   {% for label, item, unit in [('30일 명령어', usage.commands, '회'), ('30일 사용자', usage.users, '명'), ('30일 이모지 확대', usage.zooms, '회')] %}
   <div class="score-cell">
@@ -29,7 +29,7 @@
   <div class="score-cell{% if error_rate >= 3 %} is-alert{% endif %}">
     <dt>오류율</dt>
     <dd class="score-value"><span class="n">{{ '%.1f'|format(error_rate) }}</span><span class="u">%</span></dd>
-    <dd class="stat-note">오류 {{ errors|number }}회{% if down %}, 점검 중 실패 {{ down|number }}회 제외{% endif %}</dd>
+    <dd class="stat-note"><span class="line">오류 {{ errors|number }}회</span>{% if down %}<span class="line">점검 중 실패 {{ down|number }}회 제외</span>{% endif %}</dd>
   </div>
 </dl>
 
@@ -62,6 +62,7 @@
       </tbody>
     </table>
   </div>
+  {% if commands|selectattr('p95', 'none')|list %}<p class="table-note">느린 5%는 응답 기록이 100회 이상인 명령어만 표시</p>{% endif %}
   {% else %}
   <p class="empty">기록 없음</p>
   {% endif %}
@@ -79,7 +80,7 @@
         {{ guild_icon(g, 32) }}
         <span class="rank-text">
           <span class="rank-name">{{ g.name }}</span>
-          <span class="rank-meta">{% if g.gone %}나간 서버{% elif g.members is not none %}멤버 {{ g.members|number }}명{% endif %}{% if g.zooms %}, 이모지 확대 {{ g.zooms|number }}회{% endif %}</span>
+          <span class="rank-meta">{% if g.gone %}나간 서버{% elif g.members is not none %}<span class="nb">멤버 {{ g.members|number }}명</span>{% endif %}{% if g.zooms %}, <span class="nb">이모지 확대 {{ g.zooms|number }}회</span>{% endif %}</span>
         </span>
         <span class="rank-value"><b>{{ g.count|number }}</b><span class="bar-track"><i style="width:{{ g.bar }}%"></i></span></span>
       </li>
@@ -97,7 +98,7 @@
       {% for e in events %}
       <li class="{{ e.kind }}">
         <span class="tl-kind">{{ '참가' if e.kind == 'join' else '퇴장' }}</span>
-        <span class="tl-name">{{ e.name or '이름 없는 서버' }}{% if e.members %}<span class="tl-members">{{ e.members|number }}명</span>{% endif %}</span>
+        <span class="tl-name"><span class="tl-text">{{ e.name or '이름 없는 서버' }}</span>{% if e.members %}<span class="tl-members">{{ e.members|number }}명</span>{% endif %}</span>
         <time datetime="{{ e.when.isoformat() }}">{{ e.when|shortdate }}</time>
       </li>
       {% endfor %}
