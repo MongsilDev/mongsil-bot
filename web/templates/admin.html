@@ -62,7 +62,7 @@
       </tbody>
     </table>
   </div>
-  {% if commands|selectattr('p95', 'none')|list %}<p class="table-note">느린 5%는 응답 기록이 100회 이상인 명령어만 표시</p>{% endif %}
+  {% if commands|selectattr('p95', 'none')|list %}<p class="table-note">느린 5%는 응답 기록이 100회 이상인 명령어에만 표시합니다.</p>{% endif %}
   {% else %}
   <p class="empty">기록 없음</p>
   {% endif %}
