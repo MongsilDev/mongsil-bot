@@ -507,6 +507,9 @@ async def login(request: web.Request):
 
 
 async def callback(request: web.Request):
+    # labs도 같은 앱으로 로그인함. 브라우저가 redirect_uri를 떼면 디스코드가 첫 번째 등록 주소인 여기로 보내서 labs로 넘김
+    if request.query.get('state', '').startswith('labs.'):
+        raise web.HTTPFound(f"{config.labs_url}/auth/callback?" + urlencode({**request.query, 'via': 'bot'}))
     saved = request.cookies.get(STATE_COOKIE, '')
     state, _, nxt = saved.partition('|')
     if 'error' in request.query:
