@@ -731,12 +731,13 @@ def channel_kind(channel) -> str:
     return 'news' if channel.is_news() else 'text'
 
 
-def channel_groups(guild: discord.Guild, types) -> list[dict]:
-    """카테고리별 채널. 몽실봇이 볼 수 없는 채널은 이름도 내보내지 않음"""
+def channel_groups(guild: discord.Guild, types, viewer: discord.Member | None = None) -> list[dict]:
+    """카테고리별 채널. 몽실봇이나 viewer가 볼 수 없는 채널은 이름도 내보내지 않음. viewer가 None이면 소유자"""
     groups = []
     for category, channels in guild.by_category():
         items = [{'id': c.id, 'name': c.name, 'kind': channel_kind(c)} for c in channels
-                 if isinstance(c, types) and c.permissions_for(guild.me).view_channel]
+                 if isinstance(c, types) and c.permissions_for(guild.me).view_channel
+                 and (viewer is None or c.permissions_for(viewer).view_channel)]
         if items:
             groups.append({'name': category.name if category else None, 'channels': items})
     return groups
@@ -765,7 +766,7 @@ def change_entry(row) -> dict:
     return {'text': row['text'], 'meta': ", ".join(m for m in meta if m), 'bot': row['source'] == 'bot'}
 
 
-def alert_rows(guild: discord.Guild) -> list[dict]:
+def alert_rows(guild: discord.Guild, viewer: discord.Member | None = None) -> list[dict]:
     rows = []
     for key, name, desc in guild_settings.ALERTS:
         cid = guild_settings.get(guild.id, key)
@@ -782,6 +783,8 @@ def alert_rows(guild: discord.Guild) -> list[dict]:
             problem = f"#{channel.name} 채널에 몽실봇의 {', '.join(missing)} 권한이 없습니다. 권한을 준 뒤 새로고침해주세요."
         # 삭제됐거나 볼 수 없는 채널은 고르기 목록에 없어 따로 표시
         missing = bool(cid) and not (isinstance(channel, discord.TextChannel) and channel.permissions_for(guild.me).view_channel)
+        if isinstance(channel, discord.TextChannel) and viewer and not channel.permissions_for(viewer).view_channel:
+            problem, missing = None, True
         rows.append({'key': key, 'name': name, 'desc': desc, 'channel': cid, 'problem': problem, 'missing': missing})
     return rows
 
@@ -814,6 +817,11 @@ def zoom_blocked(guild: discord.Guild) -> list[str]:
 
 async def server_detail(request: web.Request):
     guild = await managed_guild(request)
+    uid = request['session']['user_id']
+    try:
+        viewer = None if guild.owner_id == uid else guild.get_member(uid) or await guild.fetch_member(uid)
+    except discord.NotFound:
+        raise web.HTTPNotFound()
     extra = await guild_counts(guild)
     perms = guild.me.guild_permissions
     info = {
@@ -854,8 +862,8 @@ async def server_detail(request: web.Request):
         can_webhook=perms.manage_webhooks,
         usage=usage,
         by_command=tally(r['command'] for r in usage['rows']),
-        scope_channels=channel_groups(guild, SCOPE_TYPES),
-        alert_channels=channel_groups(guild, discord.TextChannel),
+        scope_channels=channel_groups(guild, SCOPE_TYPES, viewer),
+        alert_channels=channel_groups(guild, discord.TextChannel, viewer),
         zoom_mode=guild_settings.get(guild.id, 'zoom_mode'),
         zoom_channels=set(guild_settings.get(guild.id, 'zoom_channels')),
         zoom_blocked=zoom_blocked(guild),
@@ -867,7 +875,7 @@ async def server_detail(request: web.Request):
         roles=role_rows(guild),
         role_limit=join_roles.MAX_ROLES,
         can_roles=perms.manage_roles,
-        alerts=alert_rows(guild),
+        alerts=alert_rows(guild, viewer),
         cut_hour=guild_settings.get(guild.id, 'cut_hour'),
         hours=[(h, hour_label(h)) for h in range(24)],
         changes=[change_entry(r) for r in guild_settings.history(guild.id)],
@@ -940,8 +948,11 @@ async def save_setting(request: web.Request):
             raise web.HTTPBadRequest()
         mode_key, list_key, modes = SCOPES[key]
         mode = (value or {}).get('mode')
-        valid = {c['id'] for g in channel_groups(guild, SCOPE_TYPES) for c in g['channels']}
-        ids = sorted({i for i in map(as_int, (value or {}).get('channels') or []) if i in valid})
+        valid = {c['id'] for g in channel_groups(guild, SCOPE_TYPES, member) for c in g['channels']}
+        # 요청자가 볼 수 없어 화면에 없던 채널은 저장된 값을 그대로 둠
+        hidden = {c['id'] for g in channel_groups(guild, SCOPE_TYPES) for c in g['channels']} - valid
+        kept = hidden & set(guild_settings.get(guild.id, list_key))
+        ids = sorted({i for i in map(as_int, (value or {}).get('channels') or []) if i in valid} | kept)
         if mode not in modes:
             raise web.HTTPBadRequest()
         if mode != 'all' and not ids:
@@ -973,7 +984,8 @@ async def save_setting(request: web.Request):
             raise web.HTTPBadRequest()
         if cid:
             channel = guild.get_channel(cid)
-            if not isinstance(channel, discord.TextChannel) or not channel.permissions_for(guild.me).view_channel:
+            if (not isinstance(channel, discord.TextChannel) or not channel.permissions_for(guild.me).view_channel
+                    or (member and not channel.permissions_for(member).view_channel)):
                 return refuse("선택할 수 없는 채널입니다. 새로고침한 뒤 다시 선택해주세요.", 400)
             if missing := channel_ok(channel, key == 'alert_cut'):
                 return refuse(f"몽실봇에 #{channel.name} 채널의 {', '.join(missing)} 권한이 없습니다. 권한을 준 뒤 다시 선택해주세요.")
