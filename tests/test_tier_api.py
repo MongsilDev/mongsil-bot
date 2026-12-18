@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import unittest
@@ -83,6 +84,14 @@ class TierApiTest(unittest.IsolatedAsyncioTestCase):
 
     def request(self, n='Foo', token='tok'):
         return make_mocked_request('GET', f'/api/tier?n={n}', headers={'x-bot-token': token})
+
+    async def test_sweep_drops_entries_older_than_ttl(self):
+        now = 10_000.0
+        server._tier_cache.update({'old': (now - 61, {}, 200), 'new': (now - 10, {}, 200)})
+        server._tier_locks.update({'old': asyncio.Lock(), 'new': asyncio.Lock()})
+        server._tier_sweep(now)
+        self.assertEqual(list(server._tier_cache), ['new'])
+        self.assertEqual(list(server._tier_locks), ['new'])
 
     async def test_wrong_token_is_hidden(self):
         r = await server.api_tier(self.request(token='bad'))

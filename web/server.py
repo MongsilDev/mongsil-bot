@@ -1137,13 +1137,22 @@ async def api_tier(request: web.Request):
             logger.error("티어 JSON 조회 오류", exc_info=True)
             body, status = {'error': 'unavailable'}, 503
         _tier_cache[key] = (time.time(), body, status)
-    if len(_tier_cache) > 2000:
-        cutoff = time.time() - TIER_TTL
-        for k in [k for k, v in _tier_cache.items() if v[0] < cutoff]:
-            _tier_cache.pop(k, None)
-            if k in _tier_locks and not _tier_locks[k].locked():
-                _tier_locks.pop(k)
     return web.json_response(body, status=status)
+
+
+def _tier_sweep(now: float | None = None):
+    """60초가 지난 조회 결과와 쓰지 않는 잠금을 지움"""
+    cutoff = (now or time.time()) - TIER_TTL
+    for k in [k for k, v in _tier_cache.items() if v[0] <= cutoff]:
+        _tier_cache.pop(k, None)
+    for k in [k for k, lock in _tier_locks.items() if k not in _tier_cache and not lock.locked()]:
+        _tier_locks.pop(k, None)
+
+
+async def _tier_sweep_loop():
+    while True:
+        await asyncio.sleep(TIER_TTL)
+        _tier_sweep()
 
 
 def _tier_hit(key: str):
@@ -1267,9 +1276,12 @@ async def start_dashboard(bot: discord.Client) -> web.AppRunner:
     app.router.add_static('/static', ROOT / 'static')
     app.on_cleanup.append(lambda _: http.close())
     refresh = asyncio.create_task(previews.refresh_loop(client))
+    # 처리방침에 적은 「서버 메모리에 잠시 둠」을 지키려고 요청이 없어도 지움
+    sweep = asyncio.create_task(_tier_sweep_loop())
 
     async def stop_refresh(_):
         refresh.cancel()
+        sweep.cancel()
     app.on_cleanup.append(stop_refresh)
 
     runner = web.AppRunner(app, access_log=None, shutdown_timeout=5)
