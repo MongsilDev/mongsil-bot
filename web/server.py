@@ -743,9 +743,13 @@ def channel_groups(guild: discord.Guild, types, viewer: discord.Member | None = 
     return groups
 
 
-def channel_names(guild: discord.Guild, ids) -> str:
+def channel_names(guild: discord.Guild, ids, hidden: int = 0) -> str:
+    """hidden은 이름을 내보내지 않고 개수만 더하는 채널 수"""
     names = [f"#{c.name}" for c in map(guild.get_channel, ids) if c]
-    return ", ".join(names[:3]) + (f" 외 {len(names) - 3}개" if len(names) > 3 else "")
+    more = max(len(names) - 3, 0) + hidden
+    if not names:
+        return f"채널 {more}개" if more else ""
+    return ", ".join(names[:3]) + (f" 외 {more}개" if more else "")
 
 
 # 한글 채움 문자와 점자 빈칸은 범주가 글자(Lo, So)라 따로 적음
@@ -802,7 +806,7 @@ def role_rows(guild: discord.Guild) -> list[dict]:
     return rows
 
 
-def zoom_blocked(guild: discord.Guild) -> list[str]:
+def zoom_blocked(guild: discord.Guild, viewer: discord.Member | None = None) -> list[str]:
     """서버 권한은 있는데 채널 권한 설정 때문에 이모지 확대가 안 되는 채널"""
     if not guild.me.guild_permissions.manage_webhooks:
         return []
@@ -810,7 +814,7 @@ def zoom_blocked(guild: discord.Guild) -> list[str]:
     for channel in guild.channels:
         if isinstance(channel, SCOPE_TYPES) and guild_settings.zoom_allowed(guild.id, channel.id):
             perms = channel.permissions_for(guild.me)
-            if perms.view_channel and not perms.manage_webhooks:
+            if perms.view_channel and not perms.manage_webhooks and (viewer is None or channel.permissions_for(viewer).view_channel):
                 out.append(f"#{channel.name}")
     return out
 
@@ -822,6 +826,9 @@ async def server_detail(request: web.Request):
         viewer = None if guild.owner_id == uid else guild.get_member(uid) or await guild.fetch_member(uid)
     except discord.NotFound:
         raise web.HTTPNotFound()
+    except discord.HTTPException:
+        # 권한을 모르는 채로 소유자처럼 전부 보여 주지 않음
+        return error_page(request, 503, "디스코드 응답이 늦어지고 있습니다", "잠시 뒤 새로고침해주세요.")
     extra = await guild_counts(guild)
     perms = guild.me.guild_permissions
     info = {
@@ -866,7 +873,7 @@ async def server_detail(request: web.Request):
         alert_channels=channel_groups(guild, discord.TextChannel, viewer),
         zoom_mode=guild_settings.get(guild.id, 'zoom_mode'),
         zoom_channels=set(guild_settings.get(guild.id, 'zoom_channels')),
-        zoom_blocked=zoom_blocked(guild),
+        zoom_blocked=zoom_blocked(guild, viewer),
         command_mode=guild_settings.get(guild.id, 'command_mode'),
         command_channels=set(guild_settings.get(guild.id, 'command_channels')),
         invite_days=guild_settings.get(guild.id, 'invite_days'),
@@ -959,7 +966,7 @@ async def save_setting(request: web.Request):
             return refuse("채널을 하나 이상 선택해주세요.", 400)
         changes = [(mode_key, mode), (list_key, ids)]
         subject = '이모지 확대' if key == 'zoom_scope' else '명령어'
-        names = channel_names(guild, ids)
+        names = channel_names(guild, [i for i in ids if i in valid], len(kept))
         text = f"{subject} 채널: " + {'all': "모든 채널", 'only': f"{names}만", 'except': f"{names} 제외"}[mode]
     elif key == 'invite_days':
         days = as_int(value)

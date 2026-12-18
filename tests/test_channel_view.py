@@ -33,3 +33,10 @@ def test_owner_sees_bot_visible_channels():
 def test_viewer_does_not_see_hidden_channel():
     guild = make_guild([Channel(1, 'a'), Channel(3, 'c', hidden_from=('m',))])
     assert ids(server.channel_groups(guild, Channel, 'm')) == [1]
+
+
+def test_names_count_hidden_channels():
+    guild = SimpleNamespace(get_channel={1: Channel(1, 'a')}.get)
+    assert server.channel_names(guild, [1], 2) == "#a 외 2개"
+    assert server.channel_names(guild, [], 2) == "채널 2개"
+    assert server.channel_names(guild, [1]) == "#a"
