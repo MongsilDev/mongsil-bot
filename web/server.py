@@ -307,6 +307,7 @@ def secure_headers(request: web.Request, response) -> None:
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('Referrer-Policy', 'same-origin')
     response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
     # 정적 경로의 오류 응답은 로그인 정보가 담긴 HTML이라 캐시 대상 아님
     if not request.path.startswith(('/static/', '/preview/')) or response.status >= 400:
         # no-store는 뒤로 가기 캐시를 비활성화해 no-cache로 둠
