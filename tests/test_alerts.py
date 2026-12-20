@@ -158,8 +158,8 @@ class MemberAlertTest(unittest.IsolatedAsyncioTestCase):
         await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=self.member(joined_at=joined)))
         await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=SimpleNamespace(id=51, name='gone', mention='<@51>')))
         texts = [helpers.text_of(kw['view']) for _, kw in self.channel.sent]
-        self.assertEqual(texts[0], '**입장** <@50>\n-# new\\_user | 계정 생성 <t:1704153600:D>')
-        self.assertEqual(texts[1], '**퇴장** <@50>\n-# new\\_user | 입장 <t:1741046400:D>')
+        self.assertEqual(texts[0], '**입장** <@50>\n-# new\\_user | 계정 생성 <t:1704153600:D> (<t:1704153600:R>)')
+        self.assertEqual(texts[1], '**퇴장** <@50>\n-# new\\_user | 입장 <t:1741046400:D> (<t:1741046400:R>)')
         self.assertEqual(texts[2], '**퇴장** <@51>\n-# gone')
 
     async def test_skips_self_and_turns_off_on_deleted_channel(self):

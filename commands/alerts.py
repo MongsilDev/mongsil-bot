@@ -64,13 +64,17 @@ def news_layout(article: dict, name: str, emoji: str) -> ui.LayoutView:
     return view
 
 
+def _when(dt) -> str:
+    return f"{discord.utils.format_dt(dt, 'D')} ({discord.utils.format_dt(dt, 'R')})"
+
+
 def member_layout(user, joined: bool) -> ui.LayoutView:
     """입장은 계정 생성일, 퇴장은 캐시에 있던 멤버만 입장일을 붙임"""
     name = discord.utils.escape_markdown(user.name)
     if joined:
-        note = f"{name} | 계정 생성 {discord.utils.format_dt(user.created_at, 'D')}"
+        note = f"{name} | 계정 생성 {_when(user.created_at)}"
     elif getattr(user, 'joined_at', None):
-        note = f"{name} | 입장 {discord.utils.format_dt(user.joined_at, 'D')}"
+        note = f"{name} | 입장 {_when(user.joined_at)}"
     else:
         note = name
     view = ui.LayoutView(timeout=None)
