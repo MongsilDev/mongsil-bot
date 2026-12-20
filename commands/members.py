@@ -150,14 +150,14 @@ def _can_act(interaction: discord.Interaction, target: Optional[discord.Member],
     if not getattr(actor.guild_permissions, perm):
         return "이 동작을 할 권한이 없습니다."
     if not getattr(me.guild_permissions, perm):
-        return "몽실봇에 권한이 없습니다. 역할 설정에서 권한을 주세요."
+        return "몽실봇에 권한이 없습니다.\n역할 설정에서 권한을 주세요."
     if target:
         if target.id == guild.owner_id:
             return "서버 소유자는 처리할 수 없습니다."
         if actor.id != guild.owner_id and target.top_role >= actor.top_role:
             return "내 역할보다 높거나 같은 역할의 멤버입니다."
         if target.top_role >= me.top_role:
-            return "몽실봇 역할보다 높거나 같은 역할의 멤버입니다. 몽실봇 역할을 위로 옮겨주세요."
+            return "몽실봇 역할보다 높거나 같은 역할의 멤버입니다.\n몽실봇 역할을 위로 옮겨주세요."
     return ''
 
 
@@ -195,7 +195,14 @@ class BanConfirm(ui.LayoutView):
         self.add_item(ui.Container(ui.TextDisplay(f"{user.mention} {_name(user)}님을 차단할까요?"), ui.ActionRow(button)))
 
     async def confirm(self, interaction: discord.Interaction):
-        error = _can_act(interaction, interaction.guild.get_member(self.user.id), 'ban_members')
+        guild, error = interaction.guild, ''
+        try:
+            member = guild.get_member(self.user.id) or await guild.fetch_member(self.user.id)
+        except discord.NotFound:
+            member = None
+        except discord.HTTPException:
+            member, error = None, "멤버 정보를 받지 못했습니다.\n잠시 후 다시 시도해주세요."
+        error = error or _can_act(interaction, member, 'ban_members')
         if not error:
             try:
                 await interaction.guild.ban(discord.Object(self.user.id), reason=_reason(interaction),
@@ -247,7 +254,7 @@ class MemberAction(ui.DynamicItem[ui.Button], template=r'ml:(?P<act>info|mute|ba
         if guild is None:
             return
         member = guild.get_member(self.user_id)
-        if member is None and self.act not in ('ban', 'unban'):
+        if member is None and self.act != 'unban':
             try:
                 member = await guild.fetch_member(self.user_id)
             except discord.HTTPException:
@@ -357,7 +364,10 @@ class Members(commands.Cog):
             return ''
         if code == getattr(await self._vanity(guild), 'code', None):
             return f"`{code}` 서버 고유 주소"
-        invite = discord.utils.get(await guild.invites(), code=code)
+        try:
+            invite = discord.utils.get(await guild.invites(), code=code)
+        except discord.HTTPException:
+            invite = None
         if invite is None:
             return f"`{code}`"
         who = f" | 만든 사람 {invite.inviter.mention} {_name(invite.inviter)}" if invite.inviter else ""

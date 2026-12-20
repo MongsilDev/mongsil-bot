@@ -116,6 +116,19 @@ class UnbanTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(helpers.text_of(interaction.response.edit_message.call_args.kwargs['view']).endswith("차단 해제"))
 
 
+class BanTest(unittest.IsolatedAsyncioTestCase):
+    async def test_checks_role_order_of_uncached_member(self):
+        target = SimpleNamespace(id=UID, top_role=5)
+        guild = SimpleNamespace(owner_id=1, get_member=lambda uid: None, fetch_member=mock.AsyncMock(return_value=target),
+                                ban=mock.AsyncMock(),
+                                me=SimpleNamespace(guild_permissions=discord.Permissions.all(), top_role=9))
+        interaction = SimpleNamespace(guild=guild, response=SimpleNamespace(edit_message=mock.AsyncMock()),
+                                      user=SimpleNamespace(id=2, guild_permissions=discord.Permissions(ban_members=True), top_role=3))
+        await members.BanConfirm(user()).confirm(interaction)
+        guild.ban.assert_not_awaited()
+        self.assertIn("내 역할보다", helpers.text_of(interaction.response.edit_message.call_args.kwargs['view']))
+
+
 class MigrateTest(unittest.TestCase):
     def setUp(self):
         clear()
