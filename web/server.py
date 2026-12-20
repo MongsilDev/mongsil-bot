@@ -71,7 +71,7 @@ SCOPES = {
     'zoom_scope': ('zoom_mode', 'zoom_channels', ('all', 'only', 'except')),
     'command_scope': ('command_mode', 'command_channels', ('all', 'only')),
 }
-INVITE_DAYS = (0, 1, 3, 7, 30)
+INVITE_DAYS = guild_settings.INVITE_DAYS
 SOURCES = {'discord': '디스코드', 'bot': '자동'}
 
 client: discord.Client = None

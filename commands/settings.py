@@ -96,8 +96,10 @@ class SettingsView(CooldownLayoutView):
             container.add_item(ui.Separator())
             container.add_item(ui.TextDisplay(f"최근 30일 명령어 **{total:,}**회\n-# {top}"))
         self.add_item(container)
-        self.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="대시보드", emoji=EMOJIS['web'],
-                                             url=f"{config.dashboard_url}/servers/{gid}")))
+        self.add_item(ui.ActionRow(
+            ui.Button(style=discord.ButtonStyle.secondary, label="세부 설정", custom_id="details"),
+            ui.Button(style=discord.ButtonStyle.link, label="대시보드", emoji=EMOJIS['web'],
+                      url=f"{config.dashboard_url}/servers/{gid}")))
 
     async def refuse(self, interaction: Interaction, text: str):
         await interaction.response.send_message(view=create_error_layout(text), ephemeral=True)
@@ -108,7 +110,7 @@ class SettingsView(CooldownLayoutView):
 
         custom_id = interaction.data.get("custom_id", "")
         key = custom_id.removeprefix("alert:")
-        if custom_id not in ("toggle_emoji", "join_roles", "members") and key not in guild_settings.ALERT_NAMES:
+        if custom_id not in ("toggle_emoji", "join_roles", "details", "members") and key not in guild_settings.ALERT_NAMES:
             await interaction.response.defer()
             return False
 
@@ -116,6 +118,9 @@ class SettingsView(CooldownLayoutView):
             await self.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
             return False
 
+        if custom_id == "details":
+            await interaction.response.send_modal(DetailsModal(self, interaction.guild))
+            return False
         if custom_id == "members":
             await interaction.response.send_modal(MembersModal(self, interaction.guild))
             return False
@@ -185,6 +190,70 @@ class SettingsView(CooldownLayoutView):
             await interaction.followup.send(view=create_error_layout(error), ephemeral=True)
             return None
         return join_roles.label(interaction.guild, ids)
+
+
+SCOPE_TYPES = [discord.ChannelType.text, discord.ChannelType.voice, discord.ChannelType.forum, discord.ChannelType.news]
+
+
+class DetailsModal(ui.Modal):
+    def __init__(self, view: SettingsView, guild: discord.Guild):
+        super().__init__(title="세부 설정", timeout=config.view_timeout_interactive)
+        self.view = view
+        gid = view.guild_id
+        stored = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'only' else []
+        shown = [c for c in stored if guild.get_channel(c)]
+        # 선택 메뉴 기본값은 25개까지라 넘친 채널은 제출 때 그대로 둠
+        self.overflow = set(shown[25:])
+        self.channels = ui.ChannelSelect(
+            channel_types=SCOPE_TYPES, placeholder="모든 채널", min_values=0, max_values=25, required=False,
+            default_values=[discord.SelectDefaultValue(id=c, type=discord.SelectDefaultValueType.channel)
+                            for c in shown[:25]])
+        cut_hour = guild_settings.get(gid, 'cut_hour')
+        self.cut_hour = ui.Select(options=[discord.SelectOption(label=hour_label(h), value=str(h), default=h == cut_hour)
+                                           for h in range(24)])
+        days = guild_settings.get(gid, 'invite_days')
+        self.invite_days = ui.RadioGroup(options=[
+            discord.RadioGroupOption(label=f"{d}일 지난 링크" if d else "끔", value=str(d), default=d == days)
+            for d in guild_settings.INVITE_DAYS])
+        self.add_item(ui.Label(text="명령어 채널", component=self.channels))
+        self.add_item(ui.Label(text="매일 이터컷 시각", component=self.cut_hour))
+        self.add_item(ui.Label(text="초대 링크 정리", component=self.invite_days))
+
+    async def on_submit(self, interaction: Interaction):
+        view, guild, member = self.view, interaction.guild, interaction.user
+        gid = view.guild_id
+        if not interaction.permissions.manage_guild:
+            await view.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
+            return
+        days = int(self.invite_days.value or 0)
+        if days and days != guild_settings.get(gid, 'invite_days') and not guild.me.guild_permissions.manage_guild:
+            await view.refuse(interaction, "몽실봇에 서버 관리 권한이 없어 초대 링크를 정리할 수 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
+            return
+        # 요청자가 볼 수 없어 선택 메뉴에 없던 채널은 저장된 값을 그대로 둠
+        kept = {c for c in guild_settings.get(gid, 'command_channels')
+                if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel}
+        picked = {c.id for c in self.channels.values}
+        mode = 'only' if picked else 'all'
+        if picked:
+            ids = sorted(picked | kept | self.overflow)
+        else:
+            # 모든 채널 모드에서 대시보드가 남긴 목록은 건드리지 않음
+            ids = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'all' else []
+        hour = int(self.cut_hour.values[0])
+        names = ", ".join(f"#{c.name}" for c in self.channels.values)
+        changes = [
+            ([('command_mode', mode), ('command_channels', ids)], f"명령어 채널: {f'{names}만' if mode == 'only' else '모든 채널'}"),
+            ([('cut_hour', hour)], f"매일 이터컷 시각: {hour_label(hour)}"),
+            ([('invite_days', days)], f"초대 링크 정리: {days}일" if days else "초대 링크 정리: 끔"),
+        ]
+        changed = [(pairs, text) for pairs, text in changes if any(guild_settings.get(gid, k) != v for k, v in pairs)]
+        if not all(guild_settings.put(gid, k, v) for pairs, _ in changed for k, v in pairs):
+            await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
+            return
+        for _, text in changed:
+            guild_settings.log(gid, text, member.id, member.display_name, 'discord')
+        view.build_layout()
+        await interaction.response.edit_message(view=view)
 
 
 class MembersModal(ui.Modal):

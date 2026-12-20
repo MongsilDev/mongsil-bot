@@ -53,6 +53,7 @@ DEFAULTS: Dict[str, Any] = {
     'welcome_text': '',
     'cut_hour': 9,
 }
+INVITE_DAYS = (0, 1, 3, 7, 30)
 
 # 설정 키, 공식 소식 분류 path, 이름. 공식 사이트 탭 순서
 NEWS = [
