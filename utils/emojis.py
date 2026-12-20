@@ -9,7 +9,6 @@ EMOJIS = {
     # 상태 표시
     'on': '✅',
     'off': '❌',
-    'loading': '⏳',
 
     # 버튼
     'chart': '📊',

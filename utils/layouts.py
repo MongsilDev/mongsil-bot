@@ -9,7 +9,6 @@ import time
 import discord
 from discord import ui
 from typing import Optional
-from .emojis import EMOJIS
 
 
 def create_error_layout(description: str, title: Optional[str] = None) -> ui.LayoutView:
@@ -23,7 +22,7 @@ def create_error_layout(description: str, title: Optional[str] = None) -> ui.Lay
 def create_loading_layout(title: str) -> ui.LayoutView:
     """로딩 메시지용 LayoutView를 생성합니다."""
     view = ui.LayoutView(timeout=None)
-    view.add_item(ui.Container(ui.TextDisplay(f"### {EMOJIS['loading']} {title}"), accent_colour=discord.Colour.blurple()))
+    view.add_item(ui.Container(ui.TextDisplay(f"### {title}"), accent_colour=discord.Colour.blurple()))
     return view
 
 
