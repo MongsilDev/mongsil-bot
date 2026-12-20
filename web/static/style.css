@@ -1059,6 +1059,23 @@ a.grow:hover {
   gap: 8px;
 }
 
+.text-setting {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+
+.text-setting textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--fg);
+  font-size: 15px;
+  resize: vertical;
+}
+
 /* 알림처럼 줄이 많은 묶음 */
 .compact .setting {
   padding: 11px 22px;

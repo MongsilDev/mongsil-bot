@@ -47,7 +47,10 @@ DEFAULTS: Dict[str, Any] = {
     'alert_broadcasts': 0,
     'alert_dev': 0,
     'alert_cut': 0,
-    'alert_member': 0,
+    'alert_join': 0,
+    'alert_leave': 0,
+    'welcome_channel': 0,
+    'welcome_text': '',
     'cut_hour': 9,
 }
 
@@ -64,18 +67,31 @@ NEWS = [
 # 설정 키, 이름, 설명
 ALERTS = [(key, name, '') for key, _, name in NEWS] + [
     ('alert_cut', '매일 이터컷', '아시아1 이터니티와 데미갓 컷'),
-    ('alert_member', '멤버 입퇴장', ''),
+    ('alert_join', '멤버 입장', ''),
+    ('alert_leave', '멤버 퇴장', ''),
 ]
 ALERT_NAMES = {key: name for key, name, _ in ALERTS}
+# /설정 카드는 컴포넌트 40개 제한 때문에 입퇴장을 모달 하나로 묶음
+MEMBER_KEYS = ('alert_join', 'alert_leave', 'welcome_channel')
+CHANNEL_NAMES = {**ALERT_NAMES, 'welcome_channel': '환영 메시지'}
+
+
+def off_text(key: str) -> str:
+    return f"{ALERT_NAMES[key]} 알림: 끔" if key in ALERT_NAMES else f"{CHANNEL_NAMES[key]}: 끔"
 
 
 def migrate() -> None:
-    """점검 공지가 새소식 분류에 있어 점검 알림 채널을 새소식으로 옮김"""
+    """점검 공지가 새소식 분류에 있어 점검 알림 채널을 새소식으로, 멤버 입퇴장 채널을 입장과 퇴장으로 나눠 옮김"""
     db.executescript("""
     BEGIN;
     INSERT OR IGNORE INTO guild_settings
         SELECT guild_id, 'alert_news', value FROM guild_settings WHERE key = 'alert_maintenance';
     DELETE FROM guild_settings WHERE key = 'alert_maintenance';
+    INSERT OR IGNORE INTO guild_settings
+        SELECT guild_id, 'alert_join', value FROM guild_settings WHERE key = 'alert_member';
+    INSERT OR IGNORE INTO guild_settings
+        SELECT guild_id, 'alert_leave', value FROM guild_settings WHERE key = 'alert_member';
+    DELETE FROM guild_settings WHERE key = 'alert_member';
     COMMIT;
     """)
 

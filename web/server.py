@@ -21,6 +21,7 @@ import markupsafe
 from aiohttp import web
 
 from commands.alerts import channel_ok, hour_label
+from commands.members import WELCOME_DEFAULT, WELCOME_MAX
 from utils import accounts, guild_settings, join_roles
 from utils.config import config
 from utils.errors import BotError
@@ -772,7 +773,7 @@ def change_entry(row) -> dict:
 
 def alert_rows(guild: discord.Guild, viewer: discord.Member | None = None) -> list[dict]:
     rows = []
-    for key, name, desc in guild_settings.ALERTS:
+    for key, name, desc in guild_settings.ALERTS + [('welcome_channel', guild_settings.CHANNEL_NAMES['welcome_channel'], '')]:
         cid = guild_settings.get(guild.id, key)
         channel = guild.get_channel(cid) if cid else None
         problem = None
@@ -884,6 +885,8 @@ async def server_detail(request: web.Request):
         can_roles=perms.manage_roles,
         alerts=alert_rows(guild, viewer),
         cut_hour=guild_settings.get(guild.id, 'cut_hour'),
+        welcome_text=guild_settings.get(guild.id, 'welcome_text') or WELCOME_DEFAULT,
+        welcome_max=WELCOME_MAX,
         hours=[(h, hour_label(h)) for h in range(24)],
         changes=[change_entry(r) for r in guild_settings.history(guild.id)],
     )
@@ -984,9 +987,9 @@ async def save_setting(request: web.Request):
             return refuse(error)
         changes = [(key, ids)]
         text = join_roles.label(guild, ids)
-    elif key in guild_settings.ALERT_NAMES:
+    elif key in guild_settings.CHANNEL_NAMES:
         cid = as_int(value)
-        name = guild_settings.ALERT_NAMES[key]
+        name = f"{guild_settings.ALERT_NAMES[key]} 알림" if key in guild_settings.ALERT_NAMES else guild_settings.CHANNEL_NAMES[key]
         if cid is None:
             raise web.HTTPBadRequest()
         if cid:
@@ -996,10 +999,16 @@ async def save_setting(request: web.Request):
                 return refuse("선택할 수 없는 채널입니다. 새로고침한 뒤 다시 선택해주세요.", 400)
             if missing := channel_ok(channel, key == 'alert_cut'):
                 return refuse(f"몽실봇에 #{channel.name} 채널의 {', '.join(missing)} 권한이 없습니다. 권한을 준 뒤 다시 선택해주세요.")
-            text = f"{name} 알림: #{channel.name}"
+            text = f"{name}: #{channel.name}"
         else:
-            text = f"{name} 알림: 끔"
+            text = guild_settings.off_text(key)
         changes = [(key, cid)]
+    elif key == 'welcome_text':
+        if not isinstance(value, str) or len(value) > WELCOME_MAX:
+            raise web.HTTPBadRequest()
+        value = value.strip()
+        changes = [(key, '' if value == WELCOME_DEFAULT else value)]
+        text = "환영 문구 변경" if changes[0][1] else "환영 문구: 기본값"
     elif key == 'cut_hour':
         hour = as_int(value)
         if hour is None or not 0 <= hour <= 23:
@@ -1014,6 +1023,8 @@ async def save_setting(request: web.Request):
     if not all(guild_settings.put(guild.id, k, v) for k, v in changes):
         return refuse("저장하지 못했습니다. 잠시 후 다시 시도해주세요.", 500)
     logger.info(f"대시보드 설정 변경: {guild.name} ({guild.id}) {text}")
+    if key in guild_settings.MEMBER_KEYS and (cog := client.get_cog('Members')):
+        cog.refresh(guild)
     return web.json_response({'ok': True, 'entry': record_change(request, guild, text)})
 
 

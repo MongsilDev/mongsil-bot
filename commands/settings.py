@@ -15,6 +15,7 @@ from utils.logging_config import get_logger
 from utils.emoji_zoom import load_disabled_servers, save_disabled_servers, schedule_webhook_removal
 from utils.emojis import EMOJIS
 from commands.alerts import channel_ok, hour_label
+from commands.members import WELCOME_DEFAULT, WELCOME_MAX
 from utils import guild_settings, join_roles, usage_db, visual
 
 logger = get_logger('설정')
@@ -73,6 +74,8 @@ class SettingsView(CooldownLayoutView):
         container.add_item(ui.Separator())
         container.add_item(ui.TextDisplay("### 알림"))
         for key, name, desc in guild_settings.ALERTS:
+            if key in guild_settings.MEMBER_KEYS:
+                continue
             current = guild_settings.get(gid, key)
             where = f"<#{current}>" if current else "꺼짐"
             if key == 'alert_cut' and current:
@@ -81,6 +84,10 @@ class SettingsView(CooldownLayoutView):
             button = ui.Button(style=discord.ButtonStyle.secondary,
                                label="끄기" if here else "이 채널로 받기", custom_id=f"alert:{key}")
             container.add_item(ui.Section(ui.TextDisplay(f"**{name}** {where}" + (f"\n-# {desc}" if desc else "")), accessory=button))
+        members = "\n".join(f"**{name}** {f'<#{c}>' if (c := guild_settings.get(gid, key)) else '꺼짐'}"
+                             for key, name in ((k, guild_settings.CHANNEL_NAMES[k]) for k in guild_settings.MEMBER_KEYS))
+        container.add_item(ui.Section(ui.TextDisplay(members), accessory=ui.Button(
+            style=discord.ButtonStyle.secondary, label="변경", custom_id="members")))
 
         usage = guild_usage(gid)
         if usage:
@@ -101,7 +108,7 @@ class SettingsView(CooldownLayoutView):
 
         custom_id = interaction.data.get("custom_id", "")
         key = custom_id.removeprefix("alert:")
-        if custom_id not in ("toggle_emoji", "join_roles") and key not in guild_settings.ALERT_NAMES:
+        if custom_id not in ("toggle_emoji", "join_roles", "members") and key not in guild_settings.ALERT_NAMES:
             await interaction.response.defer()
             return False
 
@@ -109,6 +116,9 @@ class SettingsView(CooldownLayoutView):
             await self.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
             return False
 
+        if custom_id == "members":
+            await interaction.response.send_modal(MembersModal(self, interaction.guild))
+            return False
         if custom_id == "toggle_emoji":
             text = await self.toggle_zoom(interaction)
         elif custom_id == "join_roles":
@@ -175,6 +185,70 @@ class SettingsView(CooldownLayoutView):
             await interaction.followup.send(view=create_error_layout(error), ephemeral=True)
             return None
         return join_roles.label(interaction.guild, ids)
+
+
+class MembersModal(ui.Modal):
+    def __init__(self, view: SettingsView, guild: discord.Guild):
+        super().__init__(title="멤버 입퇴장", timeout=config.view_timeout_interactive)
+        self.view = view
+        gid = view.guild_id
+        self.selects = {}
+        for key in guild_settings.MEMBER_KEYS:
+            current = guild_settings.get(gid, key)
+            self.selects[key] = ui.ChannelSelect(
+                channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="끔",
+                min_values=0, max_values=1, required=False,
+                default_values=[discord.SelectDefaultValue(id=current, type=discord.SelectDefaultValueType.channel)]
+                if current and guild.get_channel(current) else [])
+            self.add_item(ui.Label(text=guild_settings.CHANNEL_NAMES[key], component=self.selects[key]))
+        self.text = ui.TextInput(style=discord.TextStyle.paragraph, max_length=WELCOME_MAX, required=False,
+                                 default=guild_settings.get(gid, 'welcome_text') or WELCOME_DEFAULT)
+        self.add_item(ui.Label(text="환영 문구", component=self.text))
+
+    async def on_submit(self, interaction: Interaction):
+        view, guild, member = self.view, interaction.guild, interaction.user
+        gid = view.guild_id
+        if not interaction.permissions.manage_guild:
+            await view.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
+            return
+        changes = []
+        for key, select in self.selects.items():
+            stored = guild_settings.get(gid, key)
+            channel = select.values[0] if select.values else None
+            if channel is None:
+                # 요청자가 볼 수 없어 선택 메뉴에 없던 채널은 그대로 둠
+                old = guild.get_channel(stored) if stored else None
+                if old and not old.permissions_for(member).view_channel:
+                    continue
+                if stored:
+                    changes.append((key, 0, guild_settings.off_text(key)))
+                continue
+            if channel.id == stored:
+                continue
+            target = guild.get_channel(channel.id)
+            if not isinstance(target, discord.TextChannel):
+                await view.refuse(interaction, "일반 채널이나 공지 채널을 골라주세요.")
+                return
+            missing = channel_ok(target, False)
+            if missing:
+                await view.refuse(interaction, f"몽실봇에 #{target.name} 채널의 {', '.join(missing)} 권한이 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
+                return
+            label = f"{guild_settings.ALERT_NAMES[key]} 알림" if key in guild_settings.ALERT_NAMES else guild_settings.CHANNEL_NAMES[key]
+            changes.append((key, target.id, f"{label}: #{target.name}"))
+        text = (self.text.value or '').strip()
+        text = '' if text == WELCOME_DEFAULT else text
+        if text != guild_settings.get(gid, 'welcome_text'):
+            changes.append(('welcome_text', text, "환영 문구 변경" if text else "환영 문구: 기본값"))
+        if not all(guild_settings.put(gid, k, v) for k, v, _ in changes):
+            await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
+            return
+        for _, _, line in changes:
+            guild_settings.log(gid, line, member.id, member.display_name, 'discord')
+        view.build_layout()
+        await interaction.response.edit_message(view=view)
+        cog = interaction.client.get_cog('Members')
+        if cog and changes:
+            cog.refresh(guild)
 
 
 class Settings(commands.Cog):

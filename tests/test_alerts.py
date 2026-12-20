@@ -54,7 +54,7 @@ class MigrateTest(unittest.TestCase):
 
     def test_rows(self):
         self.assertEqual([name for _, name, _ in guild_settings.ALERTS],
-                         ['새소식', '패치노트', 'E스포츠', '이벤트', '공식 방송', '개발 일지', '매일 이터컷', '멤버 입퇴장'])
+                         ['새소식', '패치노트', 'E스포츠', '이벤트', '공식 방송', '개발 일지', '매일 이터컷', '멤버 입장', '멤버 퇴장'])
         self.assertNotIn('alert_maintenance', guild_settings.DEFAULTS)
 
 
@@ -128,47 +128,7 @@ class SettingsViewTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('**새소식** <#100>', texts)
         self.assertNotIn('**새소식** <#100>\n-#', texts)
         self.assertIn('-# 아시아1 이터니티와 데미갓 컷', texts)
-
-
-class MemberAlertTest(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        clear()
-        self.guild = helpers.FakeGuild(GUILD)
-        self.channel = helpers.FakeChannel(300, self.guild)
-        self.guild.get_channel = lambda cid: self.channel if cid == 300 else None
-        self.cog = alerts.Alerts.__new__(alerts.Alerts)
-        self.cog.client = SimpleNamespace(user=SimpleNamespace(id=1), get_guild=lambda gid: self.guild)
-        self.cog._failures = {}
-        patcher = mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def member(self, uid=50, name='new_user', joined_at=None):
-        return SimpleNamespace(id=uid, name=name, mention=f'<@{uid}>', guild=self.guild,
-                               created_at=datetime(2024, 1, 2, tzinfo=timezone.utc), joined_at=joined_at)
-
-    async def test_off_by_default(self):
-        await self.cog.on_member_join(self.member())
-        self.assertEqual(self.channel.sent, [])
-
-    async def test_join_and_leave(self):
-        guild_settings.put(GUILD, 'alert_member', 300)
-        await self.cog.on_member_join(self.member())
-        joined = datetime(2025, 3, 4, tzinfo=timezone.utc)
-        await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=self.member(joined_at=joined)))
-        await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=SimpleNamespace(id=51, name='gone', mention='<@51>')))
-        texts = [helpers.text_of(kw['view']) for _, kw in self.channel.sent]
-        self.assertEqual(texts[0], '**입장** <@50>\n-# new\\_user | 계정 생성 <t:1704153600:D> (<t:1704153600:R>)')
-        self.assertEqual(texts[1], '**퇴장** <@50>\n-# new\\_user | 입장 <t:1741046400:D> (<t:1741046400:R>)')
-        self.assertEqual(texts[2], '**퇴장** <@51>\n-# gone')
-
-    async def test_skips_self_and_turns_off_on_deleted_channel(self):
-        guild_settings.put(GUILD, 'alert_member', 300)
-        await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=self.member(uid=1)))
-        self.assertEqual(self.channel.sent, [])
-        guild_settings.put(GUILD, 'alert_member', 301)
-        await self.cog.on_member_join(self.member())
-        self.assertEqual(guild_settings.get(GUILD, 'alert_member'), 0)
+        self.assertIn('**멤버 퇴장** <#108>\n**환영 메시지** 꺼짐', texts)
 
 
 if __name__ == '__main__':

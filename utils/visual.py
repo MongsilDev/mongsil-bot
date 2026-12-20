@@ -29,7 +29,10 @@ COLOURS = {
     'info': 0x5865F2,
     'animal': 0xF47B67,
     'join': 0x3BA55C,
+    'new_account': 0xF0B232,
     'leave': 0x80848E,
+    'kick': 0xE8833A,
+    'ban': 0xED4245,
 }
 
 # 차트 배경은 디스코드 다크 모드 카드색. 라이트 모드에서도 한 패널로 보임

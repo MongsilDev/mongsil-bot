@@ -171,6 +171,12 @@
           </select>
           {% endif %}
         </div>
+        {% if a.key == 'welcome_channel' %}
+        <div class="text-setting" data-text="welcome_text">
+          <textarea rows="3" maxlength="{{ welcome_max }}" aria-labelledby="{{ a.key }}-label">{{ welcome_text }}</textarea>
+          <button type="button" class="btn btn-small" disabled>저장</button>
+        </div>
+        {% endif %}
         {% if a.problem %}<p class="notice">{{ a.problem|lines }}</p>{% endif %}
         <p class="save-state" role="status"></p>
       </div>

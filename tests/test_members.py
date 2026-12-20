@@ -1,0 +1,181 @@
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest import mock
+
+import helpers  # noqa: F401
+
+import discord
+
+from commands import alerts, members, settings
+from utils import guild_settings, visual
+from utils.usage_db import db
+
+GUILD = 9001
+UID = 123456789012345678
+
+
+def clear():
+    db.execute("DELETE FROM guild_settings")
+    db.execute("DELETE FROM settings_log")
+    guild_settings._cache.clear()
+
+
+def user(uid=UID, name='new_user', created=datetime(2024, 1, 2, tzinfo=timezone.utc), joined_at=None, bot=False, guild=None):
+    return SimpleNamespace(id=uid, name=name, display_name=name, mention=f'<@{uid}>', bot=bot, guild=guild,
+                           created_at=created, joined_at=joined_at,
+                           display_avatar=SimpleNamespace(url='https://cdn.discordapp.com/embed/avatars/0.png'))
+
+
+def custom_ids(view):
+    return [item.custom_id for item in view.walk_children() if getattr(item, 'custom_id', None)]
+
+
+class MemberEventTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        clear()
+        self.guild = helpers.FakeGuild(GUILD)
+        self.guild.member_count = 12
+        self.guild.features = []
+        self.guild.me.guild_permissions = discord.Permissions.none()
+        self.channel = helpers.FakeChannel(300, self.guild)
+        self.guild.get_channel = lambda cid: self.channel if cid == 300 else None
+        alert = alerts.Alerts.__new__(alerts.Alerts)
+        client = SimpleNamespace(user=SimpleNamespace(id=1), get_guild=lambda gid: self.guild,
+                                 get_cog=lambda name: alert if name == 'Alerts' else None,
+                                 fetch_user=mock.AsyncMock(return_value=SimpleNamespace(banner=None)))
+        alert.client = client
+        self.cog = members.Members(client)
+        patcher = mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def texts(self):
+        return [helpers.text_of(kw['view']) for _, kw in self.channel.sent]
+
+    async def test_off_by_default(self):
+        await self.cog.on_member_join(user(guild=self.guild))
+        await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=user(guild=self.guild)))
+        self.assertEqual(self.channel.sent, [])
+
+    async def test_join_welcome_and_leave(self):
+        for key in ('alert_join', 'alert_leave', 'welcome_channel'):
+            guild_settings.put(GUILD, key, 300)
+        await self.cog.on_member_join(user(guild=self.guild))
+        joined = datetime.now(timezone.utc) - timedelta(days=40)
+        await self.cog.on_raw_member_remove(SimpleNamespace(guild_id=GUILD, user=user(guild=self.guild, joined_at=joined)))
+        welcome, join, leave = self.texts()
+        self.assertEqual(welcome, f"### 환영합니다!\n<@{UID}>님은 **서버**의 12번째 멤버입니다.")
+        self.assertEqual(self.channel.sent[0][1]['allowed_mentions'].users[0].id, UID)
+        self.assertTrue(join.startswith(f"### 입장\n<@{UID}> new\\_user\n-# 12번째 멤버"))
+        self.assertTrue(leave.startswith("### 퇴장"))
+        self.assertIn("**머문 기간** 1개월 10일", leave)
+        self.assertIn(f"ml:ban:{UID}", custom_ids(self.channel.sent[2][1]['view']))
+
+    async def test_new_account_and_ban_card(self):
+        view = members.join_layout(user(created=datetime.now(timezone.utc) - timedelta(days=2)))
+        self.assertTrue(helpers.text_of(view).startswith("### 새 계정 입장"))
+        self.assertEqual(view.children[0].accent_colour, visual.colour('new_account'))
+        ban = members.leave_layout(user(), 'ban', actor=user(uid=UID + 1, name='mod'), reason='도배')
+        self.assertIn("**사유** 도배", helpers.text_of(ban))
+        self.assertEqual(custom_ids(ban), [f"ml:info:{UID}", f"ml:unban:{UID}"])
+
+    async def test_custom_welcome_text(self):
+        guild_settings.put(GUILD, 'welcome_channel', 300)
+        guild_settings.put(GUILD, 'welcome_text', "{이름}님 환영합니다. {서버} {인원}명")
+        await self.cog.on_member_join(user(guild=self.guild))
+        self.assertEqual(self.texts(), ["new\\_user님 환영합니다. 서버 12명"])
+
+    async def test_deleted_channel_turns_off(self):
+        guild_settings.put(GUILD, 'alert_join', 301)
+        await self.cog.on_member_join(user(guild=self.guild))
+        self.assertEqual(guild_settings.get(GUILD, 'alert_join'), 0)
+
+    async def test_prepare_drops_invites_when_off(self):
+        self.cog.invites[GUILD] = {'abc': 1}
+        await self.cog.prepare(self.guild)
+        self.assertNotIn(GUILD, self.cog.invites)
+
+
+class UnbanTest(unittest.IsolatedAsyncioTestCase):
+    def interaction(self, perms):
+        guild = SimpleNamespace(unban=mock.AsyncMock(), me=SimpleNamespace(guild_permissions=discord.Permissions.all()))
+        return SimpleNamespace(guild=guild, user=SimpleNamespace(guild_permissions=perms),
+                               response=SimpleNamespace(edit_message=mock.AsyncMock()))
+
+    async def test_needs_ban_permission(self):
+        interaction = self.interaction(discord.Permissions.none())
+        await members.UnbanConfirm(user()).confirm(interaction)
+        interaction.guild.unban.assert_not_awaited()
+
+    async def test_unbans(self):
+        interaction = self.interaction(discord.Permissions(ban_members=True))
+        await members.UnbanConfirm(user()).confirm(interaction)
+        interaction.guild.unban.assert_awaited_once()
+        self.assertTrue(helpers.text_of(interaction.response.edit_message.call_args.kwargs['view']).endswith("차단 해제"))
+
+
+class MigrateTest(unittest.TestCase):
+    def setUp(self):
+        clear()
+
+    def test_splits_member_alert(self):
+        db.execute("INSERT INTO guild_settings VALUES (?, 'alert_member', ?)", (GUILD, json.dumps(300)))
+        guild_settings.migrate()
+        rows = {r['key']: json.loads(r['value']) for r in db.execute("SELECT * FROM guild_settings")}
+        self.assertEqual(rows, {'alert_join': 300, 'alert_leave': 300})
+
+
+class MembersModalTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        clear()
+        self.guild = helpers.FakeGuild(GUILD)
+        self.guild.me.guild_permissions = discord.Permissions.all()
+        self.hidden = helpers.FakeChannel(301, self.guild)
+        self.hidden.perms = discord.Permissions.none()
+        self.channels = {300: helpers.FakeChannel(300, self.guild), 301: self.hidden}
+        self.guild.get_channel = self.channels.get
+        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
+            self.view = settings.SettingsView(GUILD, 300)
+        patcher = mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def interaction(self, manage=True):
+        return SimpleNamespace(guild=self.guild, user=SimpleNamespace(id=7, display_name='관리자'),
+                               permissions=discord.Permissions(manage_guild=manage),
+                               client=SimpleNamespace(get_cog=lambda name: None),
+                               response=SimpleNamespace(edit_message=mock.AsyncMock(), send_message=mock.AsyncMock()))
+
+    def modal(self, join=None, leave=None, welcome=None, text=None):
+        modal = settings.MembersModal(self.view, self.guild)
+        for key, cid in (('alert_join', join), ('alert_leave', leave), ('welcome_channel', welcome)):
+            modal.selects[key]._values = [SimpleNamespace(id=cid, name=f'채널{cid}')] if cid else []
+        modal.text._value = members.WELCOME_DEFAULT if text is None else text
+        return modal
+
+    async def test_saves_and_logs(self):
+        await self.modal(join=300, text="안녕하세요 {멘션}").on_submit(self.interaction())
+        self.assertEqual(guild_settings.get(GUILD, 'alert_join'), 300)
+        self.assertEqual(guild_settings.get(GUILD, 'welcome_text'), "안녕하세요 {멘션}")
+        log = [r['text'] for r in db.execute("SELECT text FROM settings_log ORDER BY rowid")]
+        self.assertEqual(log, ["멤버 입장 알림: #채널300", "환영 문구 변경"])
+        self.assertIn("**멤버 입장** <#300>", helpers.text_of(self.view))
+
+    async def test_default_text_and_hidden_channel_kept(self):
+        guild_settings.put(GUILD, 'alert_leave', 301)
+        await self.modal().on_submit(self.interaction())
+        self.assertEqual(guild_settings.get(GUILD, 'alert_leave'), 301)
+        self.assertEqual(guild_settings.get(GUILD, 'welcome_text'), '')
+        self.assertIsNone(db.execute("SELECT 1 FROM settings_log").fetchone())
+
+    async def test_refuses_without_bot_permission(self):
+        await self.modal(welcome=301).on_submit(self.interaction())
+        self.assertEqual(guild_settings.get(GUILD, 'welcome_channel'), 0)
+
+    async def test_refuses_without_permission(self):
+        interaction = self.interaction(manage=False)
+        await self.modal(join=300).on_submit(interaction)
+        self.assertEqual(guild_settings.get(GUILD, 'alert_join'), 0)
+        interaction.response.send_message.assert_awaited_once()

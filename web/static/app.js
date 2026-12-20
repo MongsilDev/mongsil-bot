@@ -93,6 +93,27 @@ for (const select of document.querySelectorAll('select[data-key]')) {
   });
 }
 
+for (const box of document.querySelectorAll('[data-text]')) {
+  const area = box.querySelector('textarea');
+  const save = box.querySelector('button');
+  let saved = area.value;
+  area.addEventListener('input', () => {
+    save.disabled = area.value === saved;
+    showState(box, '');
+  });
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      await send(settingsUrl, { key: box.dataset.text, value: area.value });
+      saved = area.value;
+      showState(box, '저장됨');
+    } catch (e) {
+      save.disabled = false;
+      showState(box, failText(e), 'error');
+    }
+  });
+}
+
 for (const scope of document.querySelectorAll('[data-scope]')) {
   const picker = scope.querySelector('.picker');
   const save = scope.querySelector('.picker-save');
