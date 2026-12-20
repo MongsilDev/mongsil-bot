@@ -165,9 +165,28 @@ def _reason(interaction: discord.Interaction) -> str:
     return f"{interaction.user} (몽실봇 입퇴장 기록)"
 
 
-class TimeoutPick(ui.LayoutView):
-    def __init__(self, target: discord.Member):
+class _Expiring(ui.LayoutView):
+    """2분이 지나면 버튼과 셀렉트를 끔. 임시 메시지라 보낸 상호작용으로만 고칠 수 있음"""
+
+    def __init__(self):
         super().__init__(timeout=120)
+        self.origin: Optional[discord.Interaction] = None
+
+    async def on_timeout(self) -> None:
+        if self.origin is None:
+            return
+        for child in self.walk_children():
+            if isinstance(child, (ui.Button, ui.Select)):
+                child.disabled = True
+        try:
+            await self.origin.edit_original_response(view=self)
+        except discord.HTTPException:
+            pass
+
+
+class TimeoutPick(_Expiring):
+    def __init__(self, target: discord.Member):
+        super().__init__()
         self.target = target
         select = ui.Select(placeholder="타임아웃 기간",
                            options=[discord.SelectOption(label=label, value=str(sec)) for label, sec in TIMEOUTS])
@@ -183,12 +202,13 @@ class TimeoutPick(ui.LayoutView):
             except discord.HTTPException as e:
                 error = f"타임아웃하지 못했습니다. ({e.status})"
         label = next(label for label, sec in TIMEOUTS if not error and sec == seconds) if not error else ''
+        self.stop()
         await interaction.response.edit_message(view=_notice(error or f"{self.target.mention} 타임아웃 {label}"))
 
 
-class BanConfirm(ui.LayoutView):
+class BanConfirm(_Expiring):
     def __init__(self, user):
-        super().__init__(timeout=120)
+        super().__init__()
         self.user = user
         button = ui.Button(label="차단", style=discord.ButtonStyle.danger)
         button.callback = self.confirm
@@ -209,12 +229,13 @@ class BanConfirm(ui.LayoutView):
                                             delete_message_seconds=0)
             except discord.HTTPException as e:
                 error = f"차단하지 못했습니다. ({e.status})"
+        self.stop()
         await interaction.response.edit_message(view=_notice(error or f"{self.user.mention} {_name(self.user)} 차단"))
 
 
-class UnbanConfirm(ui.LayoutView):
+class UnbanConfirm(_Expiring):
     def __init__(self, user):
-        super().__init__(timeout=120)
+        super().__init__()
         self.user = user
         button = ui.Button(label="차단 해제", style=discord.ButtonStyle.primary)
         button.callback = self.confirm
@@ -230,6 +251,7 @@ class UnbanConfirm(ui.LayoutView):
                 error = "차단 목록에 없는 사용자입니다."
             except discord.HTTPException as e:
                 error = f"차단을 해제하지 못했습니다. ({e.status})"
+        self.stop()
         await interaction.response.edit_message(
             view=_notice(error or f"{self.user.mention} {_name(self.user)} 차단 해제"))
 
@@ -281,6 +303,8 @@ class MemberAction(ui.DynamicItem[ui.Button], template=r'ml:(?P<act>info|mute|ba
             confirm = UnbanConfirm if self.act == 'unban' else BanConfirm
             view = _notice(error) if error else confirm(user)
         await interaction.response.send_message(view=view, ephemeral=True)
+        if isinstance(view, _Expiring):
+            view.origin = interaction
 
 
 class Members(commands.Cog):

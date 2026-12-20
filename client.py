@@ -240,7 +240,7 @@ class ERClient(commands.Bot):
             error_message = "이 명령어는 서버 안에서만 쓸 수 있습니다."
         # CommandOnCooldown은 CheckFailure의 하위 클래스라 먼저 확인
         elif isinstance(error, app_commands.CommandOnCooldown):
-            error_message = f"명령어를 너무 자주 사용했습니다.\n{math.ceil(error.retry_after)}초 후에 다시 시도해주세요."
+            error_message = f"명령어를 너무 자주 사용했습니다.\n<t:{math.ceil(time.time() + error.retry_after)}:R>에 다시 시도해주세요."
         elif isinstance(error, app_commands.CheckFailure):
             error_message = "서버 관리 권한이 있는 멤버만 쓸 수 있습니다."
 
