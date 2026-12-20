@@ -229,16 +229,18 @@ class DetailsModal(ui.Modal):
         if days and days != guild_settings.get(gid, 'invite_days') and not guild.me.guild_permissions.manage_guild:
             await view.refuse(interaction, "몽실봇에 서버 관리 권한이 없어 초대 링크를 정리할 수 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
             return
+        old_mode, old_ids = guild_settings.get(gid, 'command_mode'), guild_settings.get(gid, 'command_channels')
         # 요청자가 볼 수 없어 선택 메뉴에 없던 채널은 저장된 값을 그대로 둠
-        kept = {c for c in guild_settings.get(gid, 'command_channels')
-                if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel}
+        kept = {c for c in old_ids if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel} \
+            if old_mode == 'only' else set()
         picked = {c.id for c in self.channels.values}
-        mode = 'only' if picked else 'all'
         if picked:
-            ids = sorted(picked | kept | self.overflow)
+            mode, ids = 'only', sorted(picked | kept | self.overflow)
+        elif old_mode == 'only':
+            mode, ids = 'all', []
         else:
             # 모든 채널 모드에서 대시보드가 남긴 목록은 건드리지 않음
-            ids = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'all' else []
+            mode, ids = old_mode, old_ids
         hour = int(self.cut_hour.values[0])
         names = ", ".join(f"#{c.name}" for c in self.channels.values)
         changes = [

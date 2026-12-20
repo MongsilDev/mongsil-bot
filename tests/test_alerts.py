@@ -209,6 +209,13 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300])
         self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['매일 이터컷 시각: 오후 9시'])
 
+    async def test_all_mode_hidden_list_not_merged(self):
+        guild_settings.put(GUILD, 'command_mode', 'all')
+        guild_settings.put(GUILD, 'command_channels', [301])
+        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
+            await self.modal(channels=[300]).on_submit(self.interaction())
+        self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300])
+
     async def test_channels_past_25_kept(self):
         many = list(range(400, 430))
         self.channels.update({c: helpers.FakeChannel(c, self.guild) for c in many})
