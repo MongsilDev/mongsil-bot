@@ -47,6 +47,7 @@ DEFAULTS: Dict[str, Any] = {
     'alert_broadcasts': 0,
     'alert_dev': 0,
     'alert_cut': 0,
+    'alert_member': 0,
     'cut_hour': 9,
 }
 
@@ -63,6 +64,7 @@ NEWS = [
 # 설정 키, 이름, 설명
 ALERTS = [(key, name, '') for key, _, name in NEWS] + [
     ('alert_cut', '매일 이터컷', '아시아1 이터니티와 데미갓 컷'),
+    ('alert_member', '멤버 입퇴장', ''),
 ]
 ALERT_NAMES = {key: name for key, name, _ in ALERTS}
 

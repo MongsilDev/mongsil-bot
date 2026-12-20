@@ -1,5 +1,5 @@
 """
-서버 알림. 공식 소식 6개 분류와 매일 이터컷을 서버가 지정한 채널에 올림
+서버 알림. 공식 소식 6개 분류, 매일 이터컷, 멤버 입퇴장을 서버가 지정한 채널에 올림
 """
 import asyncio
 import logging
@@ -64,6 +64,21 @@ def news_layout(article: dict, name: str, emoji: str) -> ui.LayoutView:
     return view
 
 
+def member_layout(user, joined: bool) -> ui.LayoutView:
+    """입장은 계정 생성일, 퇴장은 캐시에 있던 멤버만 입장일을 붙임"""
+    name = discord.utils.escape_markdown(user.name)
+    if joined:
+        note = f"{name} | 계정 생성 {discord.utils.format_dt(user.created_at, 'D')}"
+    elif getattr(user, 'joined_at', None):
+        note = f"{name} | 입장 {discord.utils.format_dt(user.joined_at, 'D')}"
+    else:
+        note = name
+    view = ui.LayoutView(timeout=None)
+    view.add_item(ui.Container(ui.TextDisplay(f"**{'입장' if joined else '퇴장'}** {user.mention}\n-# {note}"),
+                               accent_colour=visual.colour('join' if joined else 'leave')))
+    return view
+
+
 class Alerts(commands.Cog):
     def __init__(self, client: ERClient):
         self.client = client
@@ -91,25 +106,42 @@ class Alerts(commands.Cog):
             if guild is None or guild.unavailable:
                 skipped += 1
                 continue
-            channel = guild.get_channel(channel_id)
-            if not isinstance(channel, discord.TextChannel):
-                self.turn_off(guild_id, key, "채널 삭제됨")
-                failed += 1
-                continue
-            view = make()
-            try:
-                await channel.send(view=view, files=visual.files_of(view))
+            if await self.post(guild, channel_id, key, make):
                 sent += 1
-            except discord.Forbidden:
-                self.turn_off(guild_id, key, "채널 권한 없음")
-                failed += 1
-            except Exception as e:
-                logger.warning(f"알림 전송 실패: {guild_id} {key} {type(e).__name__}: {e}")
+            else:
                 failed += 1
             await asyncio.sleep(0.2)
         if targets:
             logger.info(f"알림 전송 {key}: 보냄 {sent}, 실패 {failed}, 건너뜀 {skipped}")
         return sent
+
+    async def post(self, guild: discord.Guild, channel_id: int, key: str, make: Callable[[], ui.LayoutView]) -> bool:
+        channel = guild.get_channel(channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            self.turn_off(guild.id, key, "채널 삭제됨")
+            return False
+        view = make()
+        try:
+            await channel.send(view=view, files=visual.files_of(view))
+            return True
+        except discord.Forbidden:
+            self.turn_off(guild.id, key, "채널 권한 없음")
+        except Exception as e:
+            logger.warning(f"알림 전송 실패: {guild.id} {key} {type(e).__name__}: {e}")
+        return False
+
+    async def member_moved(self, guild: Optional[discord.Guild], user, joined: bool):
+        channel_id = guild_settings.get(guild.id, 'alert_member') if guild else 0
+        if channel_id and user.id != self.client.user.id:
+            await self.post(guild, channel_id, 'alert_member', lambda: member_layout(user, joined))
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member):
+        await self.member_moved(member.guild, member, True)
+
+    @commands.Cog.listener()
+    async def on_raw_member_remove(self, payload: discord.RawMemberRemoveEvent):
+        await self.member_moved(self.client.get_guild(payload.guild_id), payload.user, False)
 
     def note_failure(self, name: str, e: Exception):
         """연속 6번 실패하면 ERROR로 올려 Sentry에 남김. 공식 사이트 형식이 바뀐 경우 등"""
