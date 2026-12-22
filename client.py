@@ -98,53 +98,49 @@ class ERClient(commands.Bot):
         return alive
 
     async def setup_hook(self) -> None:
-        try:
-            for module in [
-                "commands.season",
-                "commands.concurrent",
-                "commands.playtime",
-                "commands.dog",
-                "commands.cat",
-                "commands.ranking",
-                "commands.settings",
-                "commands.info",
-                "commands.rank",
-                "commands.rating",
-                "commands.account",
-                "commands.alerts",
-                "commands.members",
-                "commands.tournament",
-            ]:
-                await self.load_extension(module)
+        for module in [
+            "commands.season",
+            "commands.concurrent",
+            "commands.playtime",
+            "commands.dog",
+            "commands.cat",
+            "commands.ranking",
+            "commands.settings",
+            "commands.info",
+            "commands.rank",
+            "commands.rating",
+            "commands.account",
+            "commands.alerts",
+            "commands.members",
+            "commands.tournament",
+        ]:
+            await self.load_extension(module)
 
-            loop_watch.start()
-            # supervisord는 SIGTERM으로 멈춤. 처리하지 않으면 close와 cog_unload 저장이 실행되지 않음
-            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(self.close()))
-            await app_emojis.load(self)
-            self.refresh_names.start()
-            self.prune_invites.start()
-            self.prune_records.start()
+        loop_watch.start()
+        # supervisord는 SIGTERM으로 멈춤. 처리하지 않으면 close와 cog_unload 저장이 실행되지 않음
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(self.close()))
+        await app_emojis.load(self)
+        self.refresh_names.start()
+        self.prune_invites.start()
+        self.prune_records.start()
 
-            if os.getenv('DASHBOARD_URL') and os.getenv('DASHBOARD_CLIENT_SECRET'):
-                # 대시보드 설정 오류로 봇까지 종료되지 않게 여기서 예외를 처리
-                try:
-                    from web.server import start_dashboard
-                    self.dashboard = await start_dashboard(self)
-                except Exception:
-                    logger.error("대시보드 시작 실패", exc_info=True)
-            else:
-                logger.info("대시보드 시작 안 함 (DASHBOARD_URL, DASHBOARD_CLIENT_SECRET 필요)")
+        if os.getenv('DASHBOARD_URL') and os.getenv('DASHBOARD_CLIENT_SECRET'):
+            # 대시보드 설정 오류로 봇까지 종료되지 않게 여기서 예외를 처리
+            try:
+                from web.server import start_dashboard
+                self.dashboard = await start_dashboard(self)
+            except Exception:
+                logger.error("대시보드 시작 실패", exc_info=True)
+        else:
+            logger.info("대시보드 시작 안 함 (DASHBOARD_URL, DASHBOARD_CLIENT_SECRET 필요)")
 
-            # 커맨드 동기화는 SYNC_COMMANDS=1 환경변수가 설정된 경우에만 수행
-            # 매 재시작마다 sync하면 Discord rate limit에 걸려 연결 끊김/재연결 반복 발생
-            if os.getenv('SYNC_COMMANDS') == '1':
-                await self.tree.sync()
-                logger.info("슬래시 커맨드 동기화 완료")
-            else:
-                logger.info("슬래시 커맨드 동기화 건너뜀 (SYNC_COMMANDS=1로 설정하면 동기화)")
-
-        except Exception:
-            raise
+        # 커맨드 동기화는 SYNC_COMMANDS=1 환경변수가 설정된 경우에만 수행
+        # 매 재시작마다 sync하면 Discord rate limit에 걸려 연결 끊김/재연결 반복 발생
+        if os.getenv('SYNC_COMMANDS') == '1':
+            await self.tree.sync()
+            logger.info("슬래시 커맨드 동기화 완료")
+        else:
+            logger.info("슬래시 커맨드 동기화 건너뜀 (SYNC_COMMANDS=1로 설정하면 동기화)")
 
     @tasks.loop(hours=1)
     async def prune_invites(self):
@@ -255,9 +251,8 @@ class ERClient(commands.Bot):
             logger.error(f"명령어 실행 오류: {error}", exc_info=True)
 
         if interaction.command:
-            ms = (discord.utils.utcnow() - interaction.created_at).total_seconds() * 1000
             record_command(interaction.guild_id, interaction.user.id, interaction.command.qualified_name,
-                           'user' if blocked else 'error', int(ms))
+                           'user' if blocked else 'error', elapsed_ms(interaction))
 
         try:
             layout = create_error_layout(error_message)

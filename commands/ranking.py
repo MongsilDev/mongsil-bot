@@ -29,11 +29,9 @@ class RankUser(NamedTuple):
     rank: int
     nickname: str
     mmr: int
-    user_id: str
     games: int = 0
     wins: int = 0
     avg_rank: float = 0.0
-    avg_kills: float = 0.0
     top_character: int = 0
     change: Optional[int] = None
 
@@ -99,8 +97,6 @@ async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int)
                                                    fetch_user_rank(client, uid, season_id))
             except NotFoundError:
                 return None
-        if not stats:
-            return None
         tier, place = tier_and_place(stats, rank)
         return members[user_id], (rank or {}).get('nickname') or nickname, int(stats.get('mmr', 0)), tier, place
 
@@ -335,7 +331,7 @@ async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> O
                         stats = None
 
             games = wins = top_character = 0
-            avg_rank = avg_kills = 0.0
+            avg_rank = 0.0
 
             if stats:
                 chars = stats.get('characterStats') or []
@@ -344,17 +340,14 @@ async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> O
                 games = int(stats.get('totalGames', 0))
                 wins = int(stats.get('totalWins', 0))
                 avg_rank = float(stats.get('averageRank', 0.0))
-                avg_kills = float(stats.get('averageKills', 0.0))
 
             return RankUser(
                 rank=user_data.get('rank', 0),
                 nickname=nickname,
                 mmr=user_data.get('mmr', 0),
-                user_id=user_id if user_id else nickname,
                 games=games,
                 wins=wins,
                 avg_rank=avg_rank,
-                avg_kills=avg_kills,
                 top_character=top_character,
                 change=None if before is None else (
                     before[nickname] - user_data.get('rank', 0) if nickname in before else NEW_ENTRY),
