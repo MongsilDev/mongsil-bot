@@ -95,7 +95,7 @@ RELAY_PER_MINUTE = 60
 ACTOR_NAME_MAX = 32
 NOT_CSV = "게임 결과 CSV가 아닙니다.\n게임 결과 CSV 파일을 올려주세요."
 LINK_FORBIDDEN = "이 대회의 개최자나 운영자만 채널을 연결할 수 있습니다."
-LINK_TAKEN = "이 채널은 진행 중인 다른 대회에 연결되어 있습니다.\n그 대회의 운영자가 연결을 해제하면 다시 연결할 수 있습니다."
+LINK_TAKEN = "이 채널은 진행 중인 다른 대회에 연결되어 있습니다.\n그 대회의 운영자가 연결을 해제하거나 채널 관리 권한이 있는 운영자가 `/대회`를 쓰면 이 채널을 이 대회에 연결할 수 있습니다."
 DOWNLOAD_FAILED = "파일을 받지 못했습니다.\n같은 파일을 이 채널에 다시 올려주세요."
 KEEP_EXPIRED = "보관한 파일이 없어 다시 보낼 수 없습니다.\n같은 파일을 이 채널에 다시 올려주세요."
 RELAY_LIMIT = f"결과 파일은 1분에 {RELAY_PER_MINUTE}개까지 보낼 수 있습니다.\n잠시 후 다시 올려주세요."
@@ -851,9 +851,9 @@ def candidate_guilds(user_id: int) -> set:
 
 
 def guild_channels(guild: discord.Guild, member: discord.Member) -> List[dict]:
-    """텍스트와 공지 채널을 디스코드에 보이는 순서로"""
+    """텍스트와 공지 채널을 디스코드에 보이는 순서로. manage가 참이면 Labs가 다른 대회의 연결도 이 채널로 옮겨 줌"""
     me = guild.me
-    return [{'id': str(c.id), 'name': c.name}
+    return [{'id': str(c.id), 'name': c.name, 'manage': c.permissions_for(member).manage_channels}
             for _, channels in guild.by_category() for c in channels
             if isinstance(c, discord.TextChannel) and channel_allowed(c.permissions_for(member), c.permissions_for(me))]
 
@@ -1393,7 +1393,7 @@ class Tournament(commands.Cog):
             if live_running(channel.id, code, group):
                 raise AlreadyLinked(already_text(b))
             link = {'group': group, 'channelId': str(channel.id), 'guild': guild.name,
-                    'channel': getattr(channel, 'name', '')}
+                    'channel': getattr(channel, 'name', ''), 'manage': interaction.permissions.manage_channels}
             links = await put_links(code, interaction.user.id, [link], group)
             await self.apply(code, links_map(links, code), post=True, skip=channel.id)
 

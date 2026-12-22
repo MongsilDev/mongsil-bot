@@ -269,8 +269,9 @@ class CommandTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) FROM live_boards").fetchone()[0], 0)
 
 
-def interaction(channel, user_id=5):
+def interaction(channel, user_id=5, manage=False):
     return SimpleNamespace(channel=channel, guild=channel.guild, user=SimpleNamespace(id=user_id),
+                           permissions=discord.Permissions(manage_channels=manage),
                            app_permissions=discord.Permissions.all())
 
 
@@ -303,6 +304,15 @@ class RaceTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*changed)
         self.assertEqual(self.ch.sent, [])
         self.assertEqual(db.execute("SELECT COUNT(*) FROM live_boards").fetchone()[0], 1)
+
+    async def test_link_tells_labs_whether_the_user_manages_the_channel(self):
+        for manage in (False, True):
+            put = mock.AsyncMock(return_value=self.link)
+            with mock.patch.object(t, 'put_links', put):
+                live = {}
+                await self.cog.link_here(interaction(self.ch, manage=manage), board(), live)
+                t._starting.discard(live['key'])
+            self.assertIs(put.await_args.args[2][0]['manage'], manage)
 
     async def test_stale_full_sync_keeps_new_link(self):
         b = board()

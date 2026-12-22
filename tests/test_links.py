@@ -196,7 +196,8 @@ class OperatorLinkTest(unittest.IsolatedAsyncioTestCase):
         b = board(group='B', groups=2)
         response = SimpleNamespace(is_done=lambda: False, send_message=mock.AsyncMock())
         inter = SimpleNamespace(channel=ch, guild=ch.guild, user=SimpleNamespace(id=5), extras={},
-                                app_permissions=discord.Permissions.all(), response=response,
+                                permissions=discord.Permissions.none(), app_permissions=discord.Permissions.all(),
+                                response=response,
                                 followup=SimpleNamespace(send=mock.AsyncMock()), created_at=discord.utils.utcnow(),
                                 original_response=mock.AsyncMock(return_value=SimpleNamespace(id=900)))
         put = mock.AsyncMock(return_value=[])
