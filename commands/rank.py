@@ -146,6 +146,12 @@ def create_rank_layout(
             label="DAK.GG",
             emoji=EMOJIS['chart'],
             url=f"https://dak.gg/er/players/{quote(actual_nickname)}"
+        ),
+        ui.Button(
+            style=discord.ButtonStyle.link,
+            label="Labs 전적",
+            emoji=EMOJIS['labs'],
+            url=f"{config.labs_url}/er/search?n={quote(actual_nickname)}"
         )
     )
     if client:
