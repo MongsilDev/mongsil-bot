@@ -97,23 +97,14 @@ class SendCardTimingTest(unittest.IsolatedAsyncioTestCase):
 
 
 class RecordTest(unittest.TestCase):
-    def setUp(self):
-        reset()
-
     def test_columns_saved(self):
-        record_command(1, 2, '랭크', 'ok', 1700, 1650, 180, 400)
-        row = db.execute("SELECT ms, shown_ms, recv_ms, built_ms FROM command_log").fetchone()
-        self.assertEqual(tuple(row), (1700, 1650, 180, 400))
-
-    def test_build_breakdown_saved(self):
-        record_command(1, 2, '랭크', 'ok', 1700, enter_ms=150, loading_ms=700, api_ms=300, sem_ms=0)
-        row = db.execute("SELECT enter_ms, loading_ms, api_ms, sem_ms FROM command_log").fetchone()
-        self.assertEqual(tuple(row), (150, 700, 300, 0))
-
-    def test_old_call_leaves_new_columns_empty(self):
-        record_command(1, 2, '설정', 'ok', 500)
-        row = db.execute("SELECT recv_ms, built_ms FROM command_log").fetchone()
-        self.assertEqual(tuple(row), (None, None))
+        values = dict(shown_ms=1650, recv_ms=180, built_ms=400, enter_ms=150, loading_ms=700, api_ms=300, sem_ms=0)
+        for given in ({}, values):
+            with self.subTest(given=given):
+                reset()
+                record_command(1, 2, '랭크', 'ok', 1700, **given)
+                row = db.execute(f"SELECT ms, {', '.join(values)} FROM command_log").fetchone()
+                self.assertEqual(dict(row), {'ms': 1700, **dict.fromkeys(values), **given})
 
 
 def blocking_handler():

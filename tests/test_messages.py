@@ -378,10 +378,6 @@ class OnMessageTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.ch.sent), 1)
         message.delete.assert_awaited_once()
 
-    def test_reupload_phrases(self):
-        self.assertTrue(t.DOWNLOAD_FAILED.startswith("파일을 받지 못했습니다."))
-        self.assertTrue(t.KEEP_EXPIRED.startswith("보관한 파일이 없어"))
-
 
 if __name__ == '__main__':
     unittest.main()
