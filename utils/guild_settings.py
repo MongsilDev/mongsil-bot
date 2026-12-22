@@ -4,11 +4,10 @@
 import json
 import sqlite3
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from utils.logging_config import get_logger
-from utils.usage_db import DB_PATH, db
+from utils.usage_db import db
 
 logger = get_logger('서버설정')
 
@@ -82,11 +81,6 @@ CHANNEL_NAMES = {**ALERT_NAMES, 'welcome_channel': '환영 메시지'}
 def off_text(key: str) -> str:
     return f"{ALERT_NAMES[key]} 알림: 끔" if key in ALERT_NAMES else f"{CHANNEL_NAMES[key]}: 끔"
 
-
-# 이모지 확대를 끈 서버를 settings.json에서 한 번 옮김. 옮긴 행이 있으면 다시 옮기지 않음
-_old = Path(DB_PATH).with_name('settings.json')
-if _old.exists() and not db.execute("SELECT 1 FROM guild_settings WHERE key = 'zoom_on'").fetchone():
-    db.execute("INSERT INTO guild_settings SELECT value, 'zoom_on', 'false' FROM json_each(?)", (_old.read_text(),))
 
 # 메시지마다 읽는 값이 있어 전부 메모리에 올려 둠
 _cache: Dict[int, Dict[str, Any]] = {}
