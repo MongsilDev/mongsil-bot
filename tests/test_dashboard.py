@@ -61,6 +61,30 @@ class ViewerTest(unittest.IsolatedAsyncioTestCase):
                 await server.server_detail(make_request())
 
 
+class ChangeTextTest(unittest.TestCase):
+    def test_hidden_channel_name_is_removed(self):
+        def channel(name, seen=True):
+            return SimpleNamespace(name=name, permissions_for=lambda _m: SimpleNamespace(view_channel=seen))
+        guild = SimpleNamespace(channels=[channel('공지'), channel('공지 2'), channel('비밀', False)])
+        viewer = object()
+        for text, shown in (("새 패치 알림: #공지", "새 패치 알림: #공지"),
+                            ("새 패치 알림: #비밀", "새 패치 알림: 볼 수 없는 채널"),
+                            ("명령어: #공지, #공지 2 외 1개만", "명령어: #공지, #공지 2 외 1개만"),
+                            ("명령어: #공지, #비밀 제외", "명령어: 볼 수 없는 채널"),
+                            ("새 패치 알림: #지운 채널", "새 패치 알림: 볼 수 없는 채널"),
+                            ("환영 문구 변경", "환영 문구 변경")):
+            self.assertEqual(server.change_text(text, guild, viewer), shown)
+            self.assertEqual(server.change_text(text, guild, None), text)
+
+
+class RenderTest(unittest.TestCase):
+    def test_lone_surrogate_does_not_break_page(self):
+        with mock.patch.object(server, 'env', SimpleNamespace(get_template=lambda _n: SimpleNamespace(render=lambda **_k: '가\ud800나')), create=True), \
+                mock.patch.object(server, 'owner_ids', lambda: set()), mock.patch.object(server, 'base_url', '', create=True):
+            res = server.render(make_mocked_request('GET', '/'), 'x.html')
+        self.assertEqual((res.body.decode(), res.charset), ('가?나', 'utf-8'))
+
+
 class PreviewTest(unittest.IsolatedAsyncioTestCase):
     async def test_season_failure_keeps_stamp(self):
         client = SimpleNamespace(wait_until_ready=mock.AsyncMock())

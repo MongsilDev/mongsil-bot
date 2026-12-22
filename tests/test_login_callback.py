@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,6 +25,49 @@ class LabsCallbackTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(server, 'error_page', lambda _r, status, *_a: web.Response(status=status)):
             res = await server.callback(req)
         self.assertEqual(res.status, 400)
+
+
+class TokenExchangeTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        server._last_callback.clear()
+        self.sent = 0
+        self.answer = SimpleNamespace(status=429, headers={'Retry-After': '30'}, text=mock.AsyncMock(return_value=''))
+        for name, value in (('http', SimpleNamespace(post=self.post)), ('client', SimpleNamespace(application_id=1)), ('client_secret', 's')):
+            p = mock.patch.object(server, name, value, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        for p in (mock.patch.object(server, '_callback_paused_until', 0.0),
+                  mock.patch.object(server, 'error_page', lambda _r, status, *_a: web.Response(status=status))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def post(self, *_a, **_k):
+        self.sent += 1
+        answer = mock.MagicMock()
+        answer.__aenter__ = mock.AsyncMock(return_value=self.answer)
+        answer.__aexit__ = mock.AsyncMock(return_value=False)
+        return answer
+
+    async def login(self, ip):
+        req = make_mocked_request('GET', '/auth/callback?code=c1&state=abc',
+                                  headers={'Cookie': f'{server.STATE_COOKIE}=abc|/', 'CF-Connecting-IP': ip})
+        return (await server.callback(req)).status
+
+    async def test_429_pauses_every_exchange(self):
+        self.assertEqual(await self.login('203.0.113.1'), 400)
+        self.assertEqual([await self.login(f'203.0.113.{i}') for i in range(2, 6)], [429] * 4)
+        self.assertEqual(self.sent, 1)
+        with mock.patch.object(server.time, 'monotonic', return_value=server._callback_paused_until + 1):
+            await self.login('203.0.113.9')
+        self.assertEqual(self.sent, 2)
+
+    async def test_one_ipv6_network_is_one_visitor(self):
+        self.answer.status = 400
+        for i in range(1, 6):
+            await self.login(f'2001:db8::{i:x}')
+        self.assertEqual(self.sent, 1)
+        await self.login('2001:db8:0:1::1')
+        self.assertEqual(self.sent, 2)
 
 
 if __name__ == '__main__':

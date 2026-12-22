@@ -3,6 +3,7 @@
 """
 import asyncio
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -48,6 +49,8 @@ STATE_COOKIE = 'mb_state'
 # 같은 IP에서 오는 OAuth 토큰 교환은 이 간격에 한 번만 보냄
 CALLBACK_GAP = 5.0
 _last_callback: dict[str, float] = {}
+# 디스코드가 토큰 교환에 429를 답하면 이 시각까지 아무 교환도 보내지 않음
+_callback_paused_until = 0.0
 SESSION_TTL = 7 * 86400
 GUILDS_TTL = 60
 GUILD_INFO_TTL = 300
@@ -153,7 +156,8 @@ def render(request: web.Request, name: str, status: int = 200, **context) -> web
         rail=context.pop('rail', None),
         **context,
     )
-    return web.Response(text=html, status=status, content_type='text/html')
+    # 저장된 값에 섞인 짝 없는 서러게이트는 ?로 바꿔 보냄
+    return web.Response(body=html.encode('utf-8', 'replace'), status=status, content_type='text/html', charset='utf-8')
 
 
 def error_page(request: web.Request, status: int, title: str, message: str) -> web.Response:
@@ -513,7 +517,17 @@ async def login(request: web.Request):
     raise response
 
 
+def callback_key(ip: str) -> str:
+    """IPv6는 한 사람이 /64 안에서 주소를 마음대로 바꿀 수 있어 /64로 묶음"""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network((addr, 64), strict=False)) if addr.version == 6 and not addr.ipv4_mapped else ip
+
+
 async def callback(request: web.Request):
+    global _callback_paused_until
     # labs도 같은 앱으로 로그인함. 브라우저가 redirect_uri를 떼면 디스코드가 첫 번째 등록 주소인 여기로 보내서 labs로 넘김
     if request.query.get('state', '').startswith('labs.'):
         raise web.HTTPFound(f"{config.labs_url}/auth/callback?" + urlencode({**request.query, 'via': 'bot'}))
@@ -523,9 +537,9 @@ async def callback(request: web.Request):
         raise web.HTTPFound('/')
     if not state or not same_token(state, request.query.get('state', '')) or 'code' not in request.query:
         return error_page(request, 400, "로그인하지 못했습니다", "처음 화면에서 다시 로그인해주세요.")
-    ip = request.headers.get('CF-Connecting-IP') or request.remote or ''
+    ip = callback_key(request.headers.get('CF-Connecting-IP') or request.remote or '')
     now = time.monotonic()
-    if now - _last_callback.get(ip, 0) < CALLBACK_GAP:
+    if now < _callback_paused_until or now - _last_callback.get(ip, -CALLBACK_GAP) < CALLBACK_GAP:
         return error_page(request, 429, "로그인하지 못했습니다", "잠시 후 처음 화면에서 다시 로그인해주세요.")
     _last_callback[ip] = now
     if len(_last_callback) > 5000:
@@ -538,6 +552,9 @@ async def callback(request: web.Request):
     }
     auth = aiohttp.BasicAuth(str(client.application_id), client_secret)
     async with http.post(f"{API}/oauth2/token", data=data, auth=auth) as r:
+        if r.status == 429:
+            wait = r.headers.get('Retry-After', '')
+            _callback_paused_until = now + (min(float(wait), 3600) if re.fullmatch(r'\d{1,6}(\.\d+)?', wait) else CALLBACK_GAP)
         if r.status != 200:
             logger.warning(f"OAuth 토큰 교환 실패: {r.status} {await r.text()}")
             return error_page(request, 400, "로그인하지 못했습니다", "처음 화면에서 다시 로그인해주세요.")
@@ -772,6 +789,15 @@ def visible(name) -> str:
     return name if seen else ''
 
 
+def change_text(text: str, guild: discord.Guild, viewer: discord.Member | None) -> str:
+    """viewer가 볼 수 없거나 지금 없는 채널 이름이 섞인 기록은 이름을 뺌. viewer가 None이면 소유자"""
+    if viewer is None or '#' not in text:
+        return text
+    seen = '|'.join(re.escape(c.name) for c in guild.channels if c.permissions_for(viewer).view_channel) or '(?!)'
+    rest = re.sub(rf"#(?:{seen})(?=, #| 외 \d+개|만$| 제외$|$)", '', text)
+    return text if '#' not in rest else text.partition('#')[0] + "볼 수 없는 채널"
+
+
 def change_entry(row) -> dict:
     who = row['user_name'] or '몽실봇'
     when = datetime.fromtimestamp(row['ts'], KST)
@@ -896,7 +922,7 @@ async def server_detail(request: web.Request):
         welcome_text=guild_settings.get(guild.id, 'welcome_text') or WELCOME_DEFAULT,
         welcome_max=WELCOME_MAX,
         hours=[(h, hour_label(h)) for h in range(24)],
-        changes=[change_entry(r) for r in guild_settings.history(guild.id)],
+        changes=[change_entry({**dict(r), 'text': change_text(r['text'], guild, viewer)}) for r in guild_settings.history(guild.id)],
     )
 
 
@@ -1009,6 +1035,9 @@ async def save_setting(request: web.Request):
         if not isinstance(value, str) or len(value) > WELCOME_MAX:
             raise web.HTTPBadRequest()
         value = value.strip()
+        # JSON의 짝 없는 서러게이트는 저장도 전송도 되지 않음
+        if any('\ud800' <= c <= '\udfff' for c in value):
+            raise web.HTTPBadRequest()
         changes = [(key, '' if value == WELCOME_DEFAULT else value)]
         text = "환영 문구 변경" if changes[0][1] else "환영 문구: 기본값"
     elif key == 'cut_hour':
