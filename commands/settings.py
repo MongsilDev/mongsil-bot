@@ -4,7 +4,7 @@ from typing import List, Tuple
 
 import discord
 from discord import Interaction
-from discord.ext import commands
+from discord.ext import commands, tasks
 from discord import app_commands, ui
 from client import ERClient
 
@@ -327,6 +327,19 @@ class MembersModal(ui.Modal):
 class Settings(commands.Cog):
     def __init__(self, client: ERClient):
         self.client = client
+
+    async def cog_load(self):
+        self.retry_join_roles.start()
+
+    async def cog_unload(self):
+        self.retry_join_roles.cancel()
+
+    @tasks.loop(minutes=5)
+    async def retry_join_roles(self):
+        try:
+            await join_roles.retry_failed(self.client)
+        except Exception:
+            logger.error("입장 역할 재시도 실패", exc_info=True)
 
     @app_commands.command(name="설정", description="서버 설정")
     @app_commands.guild_only()

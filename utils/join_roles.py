@@ -8,6 +8,7 @@ from typing import List, Optional, Set, Tuple
 import discord
 
 from utils import guild_settings
+from utils.errors import DISCORD_ERRORS
 from utils.logging_config import get_logger
 from utils.usage_db import db
 
@@ -38,6 +39,8 @@ CREATE TABLE IF NOT EXISTS join_pending (
 # 규칙 동의를 기다리는 멤버. 멤버 정보가 바뀔 때마다 확인하므로 메모리에 올려 둠
 _waiting: Set[Tuple[int, int]] = {(r['guild_id'], r['user_id']) for r in db.execute("SELECT guild_id, user_id FROM join_pending")}
 _warned: Set[int] = set()
+# 디스코드 장애로 지급이나 조회에 실패한 서버. retry_failed가 다시 확인
+_failed: Set[int] = set()
 
 
 def problem(role: discord.Role) -> Optional[str]:
@@ -103,7 +106,10 @@ async def give(member: discord.Member) -> None:
         await member.add_roles(*roles, reason="입장 역할")
     except discord.NotFound:
         pass
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
+        if getattr(e, 'status', 500) >= 500:
+            _hold(guild.id, member.id)
+            _failed.add(guild.id)
         if guild.id not in _warned:
             _warned.add(guild.id)
             logger.warning(f"입장 역할 지급 실패: {guild.id} {type(e).__name__}: {e}")
@@ -150,6 +156,7 @@ async def recheck(guild: discord.Guild) -> None:
             found = {m.id: m for m in await guild.query_members(user_ids=part, limit=100, cache=True)}
         except (asyncio.TimeoutError, discord.DiscordException) as e:
             logger.warning(f"동의 대기 멤버 조회 실패: {guild.id} {type(e).__name__}: {e}")
+            _failed.add(guild.id)
             continue
         for user_id in part:
             member = found.get(user_id)
@@ -158,3 +165,13 @@ async def recheck(guild: discord.Guild) -> None:
             _release(guild.id, user_id)
             if member:
                 await give(member)
+
+
+async def retry_failed(client: discord.Client) -> None:
+    guild_ids = list(_failed)
+    _failed.clear()
+    for guild_id in guild_ids:
+        guild = client.get_guild(guild_id)
+        # 닫힌 서버는 다시 열릴 때 recheck가 불림
+        if guild and not guild.unavailable:
+            await recheck(guild)

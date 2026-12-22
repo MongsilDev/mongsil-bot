@@ -61,6 +61,7 @@ def clear():
     guild_settings._cache.clear()
     join_roles._waiting.clear()
     join_roles._warned.clear()
+    join_roles._failed.clear()
 
 
 def waiting():
@@ -190,6 +191,18 @@ class GiveTest(unittest.IsolatedAsyncioTestCase):
             await join_roles.joined(who)
         warning.assert_called_once()
         self.assertEqual(guild_settings.get(GUILD, 'join_roles'), [12, 10])
+
+    async def test_outage_retried(self):
+        who = member(self.guild)
+        who.add_roles.side_effect = [OSError('끊김'), None]
+        self.guild.found = [who]
+        client = SimpleNamespace(get_guild=lambda gid: self.guild)
+        await join_roles.joined(who)
+        self.assertEqual(waiting(), [100])
+        await join_roles.retry_failed(client)
+        self.assertEqual((who.add_roles.await_count, waiting(), join_roles._failed), (2, [], set()))
+        await join_roles.retry_failed(client)
+        self.assertEqual(who.add_roles.await_count, 2)
 
     async def test_role_deleted(self):
         join_roles.role_deleted(self.guild.get_role(12))

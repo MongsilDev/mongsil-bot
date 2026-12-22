@@ -88,9 +88,13 @@ CREATE TABLE IF NOT EXISTS result_links (
     guild_id INTEGER NOT NULL,
     code TEXT NOT NULL,
     grp TEXT NOT NULL,
-    saved_at INTEGER NOT NULL
+    saved_at INTEGER NOT NULL,
+    pending INTEGER NOT NULL DEFAULT 0
 );
 """)
+# 안내 메시지를 아직 못 올린 연결. 재시작해도 이어서 올림
+if 'pending' not in {r[1] for r in db.execute("PRAGMA table_info(result_links)")}:
+    db.execute("ALTER TABLE result_links ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
 
 RELAY_MAX_BYTES = 200 * 1024
 RELAY_RETRY = (1, 3)
@@ -689,8 +693,19 @@ linked = load_linked()
 links_lock = asyncio.Lock()
 # /대회가 안내 메시지를 올리는 중인 (채널, 대회, 조). changed 처리가 같은 안내를 또 올리지 않게 함
 _starting: set = set()
-# 관리 화면 연결 중 일시 오류로 안내를 못 올린 채널. 다음 전체 동기화에서 다시 시도
-_retry: Dict[int, Link] = {}
+# 관리 화면에서 연결했는데 안내를 아직 못 올린 채널. 다음 전체 동기화에서 다시 시도
+_retry: Dict[int, Link] = {r['channel_id']: (r['code'], r['grp']) for r in
+                           db.execute("SELECT channel_id, code, grp FROM result_links WHERE pending = 1")}
+
+
+def retry_add(channel_id: int, link: Link) -> None:
+    _retry[channel_id] = link
+    db.execute("UPDATE result_links SET pending = 1 WHERE channel_id = ?", (channel_id,))
+
+
+def retry_drop(channel_id: int) -> None:
+    _retry.pop(channel_id, None)
+    db.execute("UPDATE result_links SET pending = 0 WHERE channel_id = ?", (channel_id,))
 
 
 def copy_rows(code: Optional[str] = None) -> Dict[int, Link]:
@@ -1144,29 +1159,36 @@ class Tournament(commands.Cog):
 
     async def start_linked(self, channel_id: int, link: Link) -> None:
         """관리 화면에서 고른 연결의 안내 메시지. 권한이 없거나 한도에 걸리면 연결만 둠"""
-        _retry.pop(channel_id, None)
         code, group = link
         channel = self.client.get_channel(channel_id)
         guild = getattr(channel, 'guild', None)
+        # 아직 열리지 않은 서버면 다음 동기화에서 다시 시도
         if guild is None:
+            retry_add(channel_id, link)
             return
         missing = missing_perms(channel.permissions_for(guild.me), isinstance(channel, discord.Thread))
         ignore = tuple(r['message_id'] for r in boards_in(channel_id))
         if missing or live_limit(guild.id, 0, ignore):
             logger.info(f"연결 안내 생략 {code} {group}: {', '.join(missing) or '한도'}")
+            retry_drop(channel_id)
             return
+        again = False
         try:
             b = await fetch_board(code, group)
             if not b['ended']:
                 await self.start(channel, guild.id, b, await fetch_image(code, group) if b['played'] else None, 0)
         except (NotFoundError, ServiceDownError, ValidationError) as e:
             logger.info(f"연결 안내 실패 {code} {group}: {e.message}")
-            if isinstance(e, ServiceDownError):
-                _retry[channel_id] = link
+            again = isinstance(e, ServiceDownError)
         except DISCORD_ERRORS as e:
             logger.warning(f"연결 안내 메시지 실패 {code}: {type(e).__name__}: {e}")
-            if getattr(e, 'status', 500) >= 500:
-                _retry[channel_id] = link
+            again = getattr(e, 'status', 500) >= 500
+        except Exception:
+            logger.error(f"연결 안내 처리 실패 {code} {group}", exc_info=True)
+        if again:
+            retry_add(channel_id, link)
+        else:
+            retry_drop(channel_id)
 
     # 연결 사본 맞추기. 모두 links_lock 안에서 부름
 
@@ -1198,11 +1220,10 @@ class Tournament(commands.Cog):
                     await self.stop(row, 'replaced')
             if cid == skip or live_running(cid, *link) or (cid, *link) in _starting:
                 continue
+            # 60초 동기화가 changed 알림보다 먼저 받은 연결은 안내를 미뤄 둠
+            retry_add(cid, link)
             if post:
                 await self.start_linked(cid, link)
-            else:
-                # 60초 동기화가 changed 알림보다 먼저 받은 연결은 안내를 미뤄 둠
-                _retry[cid] = link
         if post:
             for cid, link in list(_retry.items()):
                 if cid not in added and cid != skip and new.get(cid) == link and not live_running(cid, *link) and (cid, *link) not in _starting:
@@ -1251,7 +1272,7 @@ class Tournament(commands.Cog):
                 if new.get(cid) == link and not live_running(cid, *link) and (cid, *link) not in _starting:
                     await self.start_linked(cid, link)
                 elif _retry.get(cid) == link:
-                    _retry.pop(cid)
+                    retry_drop(cid)
 
     async def on_changed(self, code: str) -> None:
         """Labs 변경 알림. 연결을 맞추고 그 대회의 보드를 바로 갱신"""
