@@ -13,7 +13,7 @@ import discord
 import client as bot
 from commands import playtime, ranking
 from utils import accounts, api_client, app_emojis, guild_settings
-from utils.errors import APIError
+from utils.errors import APIError, NotFoundError
 
 
 class LinkNoticeTest(unittest.IsolatedAsyncioTestCase):
@@ -112,7 +112,7 @@ class GuildRankingTest(unittest.IsolatedAsyncioTestCase):
     async def rows(self, broken):
         async def stats(_client, uid, _season):
             if uid in broken:
-                raise APIError('x', 'x')
+                raise broken[uid]
             return {'mmr': 100}
         guild = SimpleNamespace(id=9, query_members=mock.AsyncMock(
             return_value=[SimpleNamespace(id=n, display_name=str(n)) for n in (1, 2)]))
@@ -124,11 +124,18 @@ class GuildRankingTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_partial_failure_not_cached(self):
         ranking._guild_ranking_cache.clear()
-        rows, complete = await self.rows({'b'})
+        rows, complete = await self.rows({'b': APIError('x', 'x')})
         self.assertEqual((len(rows), complete), (1, False))
-        rows, complete = await self.rows(set())
+        rows, complete = await self.rows({})
         self.assertEqual((len(rows), complete), (2, True))
         self.assertIn((9, 1), ranking._guild_ranking_cache)
         ranking._guild_ranking_cache.clear()
         with self.assertRaises(APIError):
-            await self.rows({'a', 'b'})
+            await self.rows(dict.fromkeys('ab', APIError('x', 'x')))
+
+    async def test_members_without_record_are_not_failures(self):
+        ranking._guild_ranking_cache.clear()
+        rows, complete = await self.rows({'b': NotFoundError('x', 'x')})
+        self.assertEqual((len(rows), complete), (1, True))
+        ranking._guild_ranking_cache.clear()
+        self.assertEqual(await self.rows(dict.fromkeys('ab', NotFoundError('x', 'x'))), ([], True))

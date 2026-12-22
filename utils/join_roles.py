@@ -1,7 +1,6 @@
 """
 입장 역할. 규칙 동의를 켠 서버에서는 멤버가 동의한 뒤에 지급함
 """
-import asyncio
 import time
 from typing import List, Optional, Set, Tuple
 
@@ -154,7 +153,7 @@ async def recheck(guild: discord.Guild) -> None:
         part = user_ids[i:i + 100]
         try:
             found = {m.id: m for m in await guild.query_members(user_ids=part, limit=100, cache=True)}
-        except (asyncio.TimeoutError, discord.DiscordException) as e:
+        except (*DISCORD_ERRORS, discord.DiscordException) as e:
             logger.warning(f"동의 대기 멤버 조회 실패: {guild.id} {type(e).__name__}: {e}")
             _failed.add(guild.id)
             continue

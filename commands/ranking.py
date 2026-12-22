@@ -10,7 +10,7 @@ import math
 
 from utils.config import config
 from utils.layouts import create_error_layout, send_card, CooldownLayoutView
-from utils.errors import ServiceDownError, handle_errors
+from utils.errors import NotFoundError, ServiceDownError, handle_errors
 from utils.logging_config import get_logger
 from utils.rank_helpers import RANKING_SERVER, SERVER_NAMES, fetch_user_rank, fetch_user_stats_solo, fetch_ranking_data, tier_and_place
 from utils.tier_system import TierSystem
@@ -94,8 +94,11 @@ async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int)
 
     async def one(user_id: int, uid: str, nickname: str):
         async with limit:
-            stats, rank = await asyncio.gather(fetch_user_stats_solo(client, uid, season_id),
-                                               fetch_user_rank(client, uid, season_id))
+            try:
+                stats, rank = await asyncio.gather(fetch_user_stats_solo(client, uid, season_id),
+                                                   fetch_user_rank(client, uid, season_id))
+            except NotFoundError:
+                return None
         if not stats:
             return None
         tier, place = tier_and_place(stats, rank)

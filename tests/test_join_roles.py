@@ -204,6 +204,13 @@ class GiveTest(unittest.IsolatedAsyncioTestCase):
         await join_roles.retry_failed(client)
         self.assertEqual(who.add_roles.await_count, 2)
 
+    async def test_query_failure_retried(self):
+        who = member(self.guild, pending=True)
+        await join_roles.joined(who)
+        with mock.patch.object(self.guild, 'query_members', mock.AsyncMock(side_effect=ConnectionResetError)):
+            await join_roles.recheck(self.guild)
+        self.assertEqual(join_roles._failed, {GUILD})
+
     async def test_role_deleted(self):
         join_roles.role_deleted(self.guild.get_role(12))
         self.assertEqual(guild_settings.get(GUILD, 'join_roles'), [10])

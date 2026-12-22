@@ -187,6 +187,22 @@ class DeliverTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guild_settings.get(1, 'alert_event'), 0)
         self.assertEqual(guild_settings.state('news_queue'), [])
 
+    async def test_left_server_is_not_failure(self):
+        cog = await self.queue(article(2), article(1))
+        del self.guilds[2]
+        await cog.send_queue()
+        self.assertEqual(self.sent(), [1, 1])
+        self.assertEqual(guild_settings.state('news_queue'), [])
+
+    async def test_unsaved_server_stays_in_queue(self):
+        cog = await self.queue(article(2), article(1))
+        save = guild_settings.set_state
+        with mock.patch.object(guild_settings, 'set_state', side_effect=[False, False] + [mock.DEFAULT] * 9, wraps=save):
+            await cog.send_queue()
+        self.assertEqual(self.sent(), [0, 1, 1])
+        await cog.send_queue()
+        self.assertEqual(self.sent(), [1, 1, 1])
+
     async def test_broken_article_does_not_block_others(self):
         broken = {**article(3), 'i18ns': {}}
         with self.assertLogs(alerts.logger, 'ERROR'):

@@ -93,11 +93,16 @@ class Alerts(commands.Cog):
         sent = failed = skipped = 0
         for guild_id, channel_id in targets:
             guild = self.client.get_guild(guild_id)
+            # 몽실봇이 나간 서버
+            if guild is None:
+                continue
             # 기동 직후나 디스코드 장애 때는 채널 정보가 없어 삭제로 오판하지 않게 건너뜀
-            if guild is None or guild.unavailable:
+            if guild.unavailable:
                 skipped += 1
                 continue
             if not mark(guild_id, True):
+                # 다음 서버의 저장이 성공해도 보낸 서버로 남지 않게 되돌림
+                mark(guild_id, False)
                 failed += 1
                 continue
             if await self.post(guild, channel_id, key, make):
