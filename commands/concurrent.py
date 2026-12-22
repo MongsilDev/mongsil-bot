@@ -129,10 +129,14 @@ class ConcurrentData:
                 if data.data.maxlen != MAX_POINTS:
                     data.data = deque(data.data, maxlen=MAX_POINTS)
                 return data
-            except (pickle.PickleError, OSError, EOFError) as e:
-                logger.warning(f"파일 로드 실패: {e}")
             except Exception as e:
-                logger.error(f"예상치 못한 파일 로드 오류: {e}")
+                # 1분 뒤 저장이 원본을 덮어쓰지 않게 옮겨 둠
+                kept = f"{file_path}.broken-{datetime.now(timezone.utc):%Y%m%d%H%M%S}"
+                try:
+                    os.replace(file_path, kept)
+                except OSError as move_error:
+                    kept = f"옮기지 못함: {move_error}"
+                logger.error(f"동접 기록을 읽지 못해 새로 시작합니다 (원본: {kept}): {type(e).__name__}: {e}")
 
         # 파일이 없거나 로드 실패 시 새 인스턴스 생성
         return cls(data_dir)

@@ -8,6 +8,7 @@ import discord
 import json
 import os
 import re
+import time
 from typing import Optional, Set, Dict
 from pathlib import Path
 from utils.logging_config import get_logger
@@ -25,6 +26,11 @@ _webhook_cache: Dict[int, discord.Webhook] = {}
 # 설정 캐시
 _disabled_servers_cache: Optional[Set[int]] = None
 
+# 설정 파일을 읽지 못한 동안 저장하면 다른 서버 설정이 지워지므로 저장과 확대를 멈춤
+_load_failed = False
+_load_retry_at = 0.0
+LOAD_RETRY_SECONDS = 60
+
 # 웹훅 권한 오류 알림 캐시 (서버별로 한 번만 알림)
 _webhook_permission_notified: Set[int] = set()
 
@@ -38,34 +44,44 @@ AVATAR_SIZE = 1024
 CUSTOM_EMOJI_PATTERN = re.compile(r'<a?:\w+:\d+>')
 
 def load_disabled_servers() -> Set[int]:
-    """이모지 확대 기능이 비활성화된 서버 목록을 로드합니다."""
-    global _disabled_servers_cache
+    """이모지 확대 기능이 비활성화된 서버 목록을 로드합니다. 읽지 못하면 빈 목록을 주고 저장을 막습니다."""
+    global _disabled_servers_cache, _load_failed, _load_retry_at
 
     if _disabled_servers_cache is not None:
         return _disabled_servers_cache
+    if _load_failed and time.monotonic() < _load_retry_at:
+        return set()
 
     try:
-        if not SETTINGS_PATH.exists() or SETTINGS_PATH.stat().st_size == 0:
-            _disabled_servers_cache = set()
-            return _disabled_servers_cache
+        data = json.loads(SETTINGS_PATH.read_text(encoding='utf-8')) if SETTINGS_PATH.exists() else []
+        if not isinstance(data, list) or not all(type(i) is int for i in data):
+            raise ValueError("서버 ID 목록이 아닙니다")
+    except (OSError, ValueError) as e:
+        # ERROR는 Sentry를 거쳐 운영 채널에 올라가므로 처음 한 번만 남김
+        if not _load_failed:
+            logger.error(f"이모지 확대 설정 파일을 읽지 못해 확대와 설정 저장을 멈춥니다 ({SETTINGS_PATH}): {type(e).__name__}: {e}")
+        _load_failed = True
+        _load_retry_at = time.monotonic() + LOAD_RETRY_SECONDS
+        return set()
 
-        with SETTINGS_PATH.open('r', encoding='utf-8') as file:
-            data = json.load(file)
-            _disabled_servers_cache = set(data)
-            return _disabled_servers_cache
-
-    except Exception as e:
-        logger.error(f"설정 파일 로드 실패, 빈 목록으로 시작: {e}")
-        _disabled_servers_cache = set()
-        return _disabled_servers_cache
+    if _load_failed:
+        logger.info("이모지 확대 설정 파일을 다시 읽음")
+    _load_failed = False
+    _disabled_servers_cache = set(data)
+    return _disabled_servers_cache
 
 def save_disabled_servers(disabled_servers: Set[int]) -> bool:
     """비활성화된 서버 목록을 저장합니다. 파손 방지를 위해 임시 파일 후 원자적 교체."""
     global _disabled_servers_cache
+    if _load_failed:
+        logger.warning("이모지 확대 설정 파일을 읽지 못한 상태라 저장하지 않음")
+        return False
     try:
         temp_path = SETTINGS_PATH.with_suffix('.json.tmp')
         with temp_path.open('w', encoding='utf-8') as file:
             json.dump(list(disabled_servers), file, ensure_ascii=False, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
         os.replace(temp_path, SETTINGS_PATH)
         _disabled_servers_cache = disabled_servers.copy()
         return True
@@ -214,18 +230,16 @@ async def warm_webhook_cache(client: discord.Client) -> None:
     logger.info(f"이모지 확대 웹훅 {count}개 미리 받음")
 
 
-async def _delete_original(message: discord.Message) -> bool:
+async def _delete_original(message: discord.Message) -> None:
     # 권한 없이 보내면 403. 403은 Discord의 IP 단위 차단 횟수에 들어감
     if not message.channel.permissions_for(message.guild.me).manage_messages:
-        return False
+        return
     try:
         await message.delete()
-        return True
     except (discord.Forbidden, discord.NotFound):
-        return False  # 메시지 관리 권한이 없으면 원본과 확대본이 함께 남는다
+        pass  # 메시지 관리 권한이 없으면 원본과 확대본이 함께 남음
     except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
         logger.warning(f"원본 이모지 삭제 실패 (채널 {message.channel.id}): {type(e).__name__} {e}")
-        return False
 
 
 async def process_emoji_zoom(message: discord.Message) -> None:
@@ -237,7 +251,11 @@ async def process_emoji_zoom(message: discord.Message) -> None:
         return
 
     guild_id = message.guild.id
-    if guild_id in load_disabled_servers() or not guild_settings.zoom_allowed(guild_id, hook_channel.id):
+    if guild_id in load_disabled_servers() or _load_failed or not guild_settings.zoom_allowed(guild_id, hook_channel.id):
+        return
+
+    # 확대본에는 이모지만 담기므로 첨부, 스티커, 답장, 전달, 투표가 있으면 원본을 그대로 둠
+    if message.attachments or message.stickers or message.reference or message.message_snapshots or message.poll:
         return
 
     content = message.content.strip()
@@ -285,45 +303,25 @@ async def process_emoji_zoom(message: discord.Message) -> None:
             username=message.author.display_name,
             avatar_url=avatar_url,
             thread=thread or discord.utils.MISSING,
-            wait=False
+            wait=True  # False면 저장되지 않은 메시지도 성공으로 돌아와 원본만 지워짐
         )
 
-    # 원본 삭제와 확대본 전송을 동시에 보내 왕복 한 번을 줄인다
-    deleting = asyncio.create_task(_delete_original(message))
-    sent = True
     try:
-        await send_zoom(webhook)
-    except discord.NotFound:
-        # 웹훅이 수동 삭제된 경우: 캐시 비우고 한 번 재생성해 재시도
-        _webhook_cache.pop(hook_channel.id, None)
-        webhook = await get_or_create_webhook(hook_channel, message.channel)
         try:
-            if not webhook:
-                raise discord.ClientException("웹훅 재생성 실패")
             await send_zoom(webhook)
-        except (discord.HTTPException, discord.ClientException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
-            logger.warning(f"확대 이모지 재전송 실패 (채널 {message.channel.id}): {e}")
-            sent = False
-    # 네트워크 오류도 잡아야 원본만 지워진 경우 아래에서 대신 보냄
+        except discord.NotFound:
+            # 웹훅이 수동 삭제된 경우: 캐시 비우고 한 번 재생성해 재시도
+            _webhook_cache.pop(hook_channel.id, None)
+            webhook = await get_or_create_webhook(hook_channel, message.channel)
+            if not webhook:
+                return
+            await send_zoom(webhook)
     except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
-        logger.warning(f"확대 이모지 전송 실패 (채널 {message.channel.id}): {e}")
-        sent = False
-
-    if not sent and await deleting:
-        # 원본만 지워진 경우 봇 이름으로라도 확대본을 남긴다
-        try:
-            fallback = discord.ui.LayoutView(timeout=None)
-            fallback.add_item(discord.ui.Container(
-                discord.ui.TextDisplay(f"**{discord.utils.escape_markdown(message.author.display_name)}**"),
-                discord.ui.MediaGallery(discord.MediaGalleryItem(emoji_url)),
-            ))
-            await message.channel.send(view=fallback, allowed_mentions=discord.AllowedMentions.none())
-        except discord.HTTPException as e:
-            logger.warning(f"확대 이모지 대체 전송 실패 (채널 {message.channel.id}): {e}")
+        logger.warning(f"확대 이모지 전송 실패 (채널 {message.channel.id}): {type(e).__name__} {e}")
         return
-    if sent:
-        record_zoom(guild_id, message.author.id)
-    await deleting
+
+    record_zoom(guild_id, message.author.id)
+    await _delete_original(message)
 
 async def cleanup_emoji_zoom_cache():
     """이모지 확대 관련 캐시를 정리합니다."""
