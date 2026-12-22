@@ -207,7 +207,7 @@ def create_concurrent_layout(current_count: int) -> ui.LayoutView:
 
     points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + [(now, current_count)]
     span = (points[-1][0] - points[0][0]).total_seconds() / 3600
-    chart = visual.line_chart(points, visual.COLOURS['concurrent'], hours=span, height=260)
+    chart = visual.line_chart(points, visual.COLOURS['concurrent'], hours=span)
     if chart:
         url = visual.attach(view, 'concurrent.png', chart)
         children.append(ui.MediaGallery(discord.MediaGalleryItem(url)))

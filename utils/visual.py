@@ -158,31 +158,28 @@ def _ticks(lo: float, hi: float, count: int = 5) -> List[float]:
     return ticks
 
 
-def line_chart(points: Sequence[Tuple[datetime, float]], accent: int, *, hours: int = 24,
-               mark_extremes: bool = True, width: int = 720, height: int = 240) -> Optional[bytes]:
+def line_chart(points: Sequence[Tuple[datetime, float]], accent: int, *, hours: int) -> Optional[bytes]:
     """시간 축 선 그래프. 아래 채움, 최고와 최저 표시"""
-    return lines_chart([(points, accent)], hours=hours, mark_extremes=mark_extremes, fill=True,
-                       label_low=mark_extremes, end_labels=True, width=width, height=height)
+    return lines_chart([(points, accent)], hours=hours, fill=True, height=260)
 
 
-def lines_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]], *, hours: int = 24,
-                mark_extremes: bool = False, fill: bool = False, end_labels: bool = False,
-                legend: Sequence[str] = (), label_low: bool = False,
-                width: int = 720, height: int = 240) -> Optional[bytes]:
+def lines_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]], *, hours: int,
+                fill: bool = False, legend: Sequence[str] = (), height: int = 240) -> Optional[bytes]:
     colours = [accent for _, accent in series]
     series = [([(t, v) for t, v in pts if v is not None], accent) for pts, accent in series]
     series = [(pts, accent) for pts, accent in series if len(pts) >= 2]
     if not series:
         return None
+    width = 720
     img, d = _canvas(width, height)
     s = SCALE
-    left, right, top, bottom = 56 * s, (width - (64 if end_labels else 16)) * s, (32 if legend else 16) * s, (height - 30) * s
+    left, right, top, bottom = 56 * s, (width - 64) * s, (32 if legend else 16) * s, (height - 30) * s
     everything = [p for pts, _ in series for p in pts]
     t0, t1 = min(t for t, _ in everything), max(t for t, _ in everything)
     span = max((t1 - t0).total_seconds(), 1)
     lo, hi = min(v for _, v in everything), max(v for _, v in everything)
-    low_pad = 0.2 if label_low else 0.08
-    ticks = _ticks(max(lo - (hi - lo) * low_pad, 0) if lo >= 0 else lo, hi + (hi - lo) * 0.08)
+    # 최저값 글자가 들어갈 자리
+    ticks = _ticks(max(lo - (hi - lo) * 0.2, 0) if lo >= 0 else lo, hi + (hi - lo) * 0.08)
     lo, hi = ticks[0], ticks[-1]
 
     def xy(t: datetime, v: float) -> Tuple[float, float]:
@@ -215,34 +212,32 @@ def lines_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]], 
             img.paste(layer, (0, 0), mask)
         d.line(curve, fill=rgb, width=3 * s, joint='curve')
 
-        if mark_extremes:
-            hi_pt = max(range(len(pts)), key=lambda i: pts[i][1])
-            lo_pt = min(range(len(pts)), key=lambda i: pts[i][1] if pts[i][1] > 0 else float('inf'))
-            for i, col in ((hi_pt, rgb), (lo_pt, SUBTEXT)):
-                # 끝점과 값이 같으면 끝점 표시로 충분
-                if pts[i][1] == pts[-1][1]:
-                    continue
-                x, y = line[i]
-                d.ellipse([x - 5 * s, y - 5 * s, x + 5 * s, y + 5 * s], fill=col, outline=BG, width=2 * s)
-            x, y = line[hi_pt]
+        hi_pt = max(range(len(pts)), key=lambda i: pts[i][1])
+        lo_pt = min(range(len(pts)), key=lambda i: pts[i][1] if pts[i][1] > 0 else float('inf'))
+        for i, col in ((hi_pt, rgb), (lo_pt, SUBTEXT)):
+            # 끝점과 값이 같으면 끝점 표시로 충분
+            if pts[i][1] == pts[-1][1]:
+                continue
+            x, y = line[i]
+            d.ellipse([x - 5 * s, y - 5 * s, x + 5 * s, y + 5 * s], fill=col, outline=BG, width=2 * s)
+        x, y = line[hi_pt]
+        x = min(max(x, left + 30 * s), right - 30 * s)
+        if pts[hi_pt][1] != pts[-1][1]:
+            d.text((x, y - 10 * s), f'{pts[hi_pt][1]:,.0f}', font=font(12, bold=True), fill=TEXT, anchor='mb')
+        if pts[lo_pt][1] != pts[hi_pt][1] and pts[lo_pt][1] != pts[-1][1]:
+            x, y = line[lo_pt]
             x = min(max(x, left + 30 * s), right - 30 * s)
-            if pts[hi_pt][1] != pts[-1][1]:
-                d.text((x, y - 10 * s), f'{pts[hi_pt][1]:,.0f}', font=font(12, bold=True), fill=TEXT, anchor='mb')
-            if label_low and pts[lo_pt][1] != pts[hi_pt][1] and pts[lo_pt][1] != pts[-1][1]:
-                x, y = line[lo_pt]
-                x = min(max(x, left + 30 * s), right - 30 * s)
-                # 최저점 아래는 선이 지나가지 않음. 바닥이 가까우면 옆 아래로
-                if y + 26 * s <= bottom:
-                    pos, anchor = (x, y + 10 * s), 'mt'
-                elif x < right - 60 * s:
-                    pos, anchor = (x + 8 * s, y + 1 * s), 'lt'
-                else:
-                    pos, anchor = (x - 8 * s, y + 1 * s), 'rt'
-                d.text(pos, f'{pts[lo_pt][1]:,.0f}', font=font(12, bold=True), fill=SUBTEXT, anchor=anchor)
+            # 최저점 아래는 선이 지나가지 않음. 바닥이 가까우면 옆 아래로
+            if y + 26 * s <= bottom:
+                pos, anchor = (x, y + 10 * s), 'mt'
+            elif x < right - 60 * s:
+                pos, anchor = (x + 8 * s, y + 1 * s), 'lt'
+            else:
+                pos, anchor = (x - 8 * s, y + 1 * s), 'rt'
+            d.text(pos, f'{pts[lo_pt][1]:,.0f}', font=font(12, bold=True), fill=SUBTEXT, anchor=anchor)
         x, y = line[-1]
         d.ellipse([x - 6 * s, y - 6 * s, x + 6 * s, y + 6 * s], fill=(255, 255, 255), outline=rgb, width=3 * s)
-        if end_labels:
-            d.text((x + 10 * s, y), f'{pts[-1][1]:,.0f}', font=font(12, bold=True), fill=rgb, anchor='lm')
+        d.text((x + 10 * s, y), f'{pts[-1][1]:,.0f}', font=font(12, bold=True), fill=rgb, anchor='lm')
     x = left + 10 * s
     for label, accent in zip(legend, colours):
         d.ellipse([x, 8 * s, x + 10 * s, 18 * s], fill=_hex(accent))
@@ -253,28 +248,25 @@ def lines_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]], 
 
 def forecast_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]],
                    bands: Sequence[Tuple[datetime, float, Sequence[Tuple[datetime, float, float, float]], int]],
-                   *, refs: Sequence[Sequence[Tuple[datetime, float]]] = (), legend: Sequence[str] = (),
-                   width: int = 640, height: int = 320) -> Optional[bytes]:
+                   *, legend: Sequence[str]) -> Optional[bytes]:
     """기록 선과 그 끝에서 시즌 종료까지 이어지는 예상 범위. bands는 (시작 시각, 시작 값, 날마다 (시각, 가운데, 낮은 값, 높은 값), 색).
-    종료 예상 값은 위쪽 범례에 적어 시간축이 가로를 거의 다 씀. refs는 흐린 회색 참고 선. 기록이 한 점뿐인 선은 점만 찍음"""
+    종료 예상 값은 위쪽 범례에 적어 시간축이 가로를 거의 다 씀. 기록이 한 점뿐인 선은 점만 찍음"""
     series = [([(t, v) for t, v in pts if v is not None], accent) for pts, accent in series]
     series = [(pts, accent) for pts, accent in series if pts]
-    refs = [[(t, v) for t, v in pts if v is not None] for pts in refs]
-    refs = [pts for pts in refs if len(pts) >= 2]
     if not series or not bands:
         return None
     s = SCALE
+    width, height = 640, 320
     img = Image.new('RGBA', (width * s, height * s), BG + (255,))
     over = Image.new('RGBA', img.size, (0, 0, 0, 0))
     d, o = ImageDraw.Draw(img), ImageDraw.Draw(over)
     # 휴대폰에서 이미지가 절반쯤으로 줄어 글자를 크게
     left, right, top, bottom = 50 * s, (width - 16) * s, 62 * s, (height - 36) * s
-    t0 = min([pts[0][0] for pts, _ in series] + [pts[0][0] for pts in refs])
+    t0 = min(pts[0][0] for pts, _ in series)
     t1 = max(b[2][-1][0] for b in bands)
     now = max(b[0] for b in bands)
     span = max((t1 - t0).total_seconds(), 1)
-    values = ([v for pts, _ in series for _, v in pts] + [v for pts in refs for _, v in pts]
-              + [x for b in bands for f in b[2] for x in f[2:]])
+    values = [v for pts, _ in series for _, v in pts] + [x for b in bands for f in b[2] for x in f[2:]]
     lo, hi = min(values), max(values)
     ticks = _ticks(lo - (hi - lo) * 0.1, hi + (hi - lo) * 0.1, 5)
     lo, hi = ticks[0], ticks[-1]
@@ -331,9 +323,6 @@ def forecast_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]
             walked += length
         labels.append((f'{round(b_mid, -1):,.0f}', f'{round(b_lo, -1):,.0f}~{round(b_hi, -1):,.0f}', rgb))
         d.ellipse([b[0] - 4 * s, b[1] - 4 * s, b[0] + 4 * s, b[1] + 4 * s], fill=rgb)
-    ref_colour = _mix(BG, SUBTEXT, 0.7)
-    for pts in refs:
-        d.line(_smooth([xy(t, v) for t, v in pts]), fill=ref_colour, width=2 * s, joint='curve')
     for pts, accent in series:
         rgb = _hex(accent)
         if len(pts) >= 2:
@@ -352,18 +341,15 @@ def forecast_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]
             d.text((x, 24 * s), text, font=f, fill=colour, anchor='lm')
             x += d.textlength(text, font=f) + 8 * s
         x += 16 * s
-    if refs:
-        d.rounded_rectangle([x, 15 * s, x + 14 * s, 17 * s], radius=1 * s, fill=ref_colour)
-        d.text((x + 20 * s, 16 * s), '순위표 컷', font=font(12), fill=SUBTEXT, anchor='lm')
     return _png(img.convert('RGB'))
 
 
 def heatmap(grid: Sequence[Sequence[float]], row_labels: Sequence[str], accent: int,
-            right_labels: Optional[Sequence[str]] = None, width: int = 720) -> bytes:
+            right_labels: Sequence[str]) -> bytes:
     """행 x 24시간 히트맵. 칸 색이 진할수록 큰 값"""
     rows, cols = len(grid), len(grid[0])
-    cell, gap = 22, 4
-    left, top, right = 64, 6, 96 if right_labels else 12
+    width, cell, gap = 720, 22, 4
+    left, top, right = 64, 6, 96
     height = top + rows * (cell + gap) + 24
     img, d = _canvas(width, height)
     s = SCALE
@@ -381,9 +367,8 @@ def heatmap(grid: Sequence[Sequence[float]], row_labels: Sequence[str], accent: 
             v = grid[r][c]
             col = _mix(_mix(BG, rgb, 0.3), rgb, (v / peak) ** 0.6) if v > 0 else empty
             d.rounded_rectangle([x, y, x + (cell_w - gap) * s, y + cell * s], radius=4 * s, fill=col)
-        if right_labels:
-            d.text(((width - 8) * s, mid), right_labels[r], font=bold,
-                   fill=TEXT if right_labels[r] != '-' else SUBTEXT, anchor='rm')
+        d.text(((width - 8) * s, mid), right_labels[r], font=bold,
+               fill=TEXT if right_labels[r] != '-' else SUBTEXT, anchor='rm')
     for c in range(0, cols + 1, 6):
         x = (left + c * cell_w - (gap / 2 if c else 0)) * s
         d.text((x, (top + rows * (cell + gap) + 4) * s), f'{c}시', font=small, fill=SUBTEXT,
@@ -398,11 +383,11 @@ def place_colour(place: int) -> Tuple[int, int, int]:
     return next(col for limit, col in PLACE_COLOURS if place <= limit)
 
 
-def rp_chart(start_rp: int, games: Sequence[Tuple[int, int]], accent: int,
-             width: int = 720, height: int = 210) -> Optional[bytes]:
+def rp_chart(start_rp: int, games: Sequence[Tuple[int, int]], accent: int) -> Optional[bytes]:
     """최근 게임 RP 흐름. games는 오래된 순 (게임 후 RP, 순위), 아래 줄에 순위 칩"""
     if not games:
         return None
+    width, height = 720, 210
     img, d = _canvas(width, height)
     s = SCALE
     values = [start_rp] + [rp for rp, _ in games]
@@ -452,9 +437,9 @@ def rp_chart(start_rp: int, games: Sequence[Tuple[int, int]], accent: int,
 
 
 def season_timeline(start: datetime, end: datetime, now: datetime, marks: Sequence[Tuple[datetime, str]],
-                    accent: int, guesses: Sequence[Tuple[datetime, str]] = (),
-                    width: int = 720, height: int = 126) -> bytes:
+                    accent: int, guesses: Sequence[Tuple[datetime, str]] = ()) -> bytes:
     """시즌 기간 막대. 지난 구간 채움과 지난 일수, 남은 일수, 패치 적용일 눈금, 예상 패치일은 회색, 오늘 표시"""
+    width, height = 720, 126
     img, d = _canvas(width, height)
     s = SCALE
     left, right, cy, bar = 28, width - 28, 66, 12
@@ -518,12 +503,12 @@ def season_timeline(start: datetime, end: datetime, now: datetime, marks: Sequen
     return _png(img)
 
 
-def rp_histogram(values: Sequence[int], cuts: Sequence[Tuple[int, str, int]], step: int = 50,
-                 width: int = 640, height: int = 260) -> Optional[bytes]:
+def rp_histogram(values: Sequence[int], cuts: Sequence[Tuple[int, str, int]]) -> Optional[bytes]:
     """상위권 RP 분포 막대. cuts는 (컷 RP, 이름, 색), 각 유저를 자기 구간 색으로 쌓음.
     상위 20명 위쪽 꼬리는 마지막 막대에 합쳐 컷 주변을 넓게 보임"""
     if not values:
         return None
+    step, width, height = 50, 640, 260
     img, d = _canvas(width, height)
     s = SCALE
     left, right, top, bottom = 48, width - 16, 40, height - 34

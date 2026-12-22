@@ -125,7 +125,7 @@ def create_rating_layout(data: dict, season_name: str, season_id: Optional[int] 
             chart = visual.lines_chart([
                 ([(stamp(h[0]), h[1]) for h in recent], visual.TIER_COLOURS['10']),
                 ([(stamp(h[0]), h[2]) for h in recent], visual.TIER_COLOURS['9']),
-            ], hours=168 if recent[-1][0] - recent[0][0] > 2 * 86400 else 24, end_labels=True, legend=('이터니티', '데미갓'), mark_extremes=True, label_low=True)
+            ], hours=168 if recent[-1][0] - recent[0][0] > 2 * 86400 else 24, legend=('이터니티', '데미갓'))
             if chart:
                 children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut.png', chart))))
 
