@@ -39,7 +39,6 @@ class OptimizedAPIClient:
                 limit=100,  # 총 연결 수 제한
                 limit_per_host=30,  # 호스트당 연결 수 제한
                 ttl_dns_cache=300,  # DNS 캐시 TTL
-                use_dns_cache=True,
             )
             
             self._session = aiohttp.ClientSession(

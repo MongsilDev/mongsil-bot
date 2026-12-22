@@ -107,9 +107,7 @@ def initials(name: str) -> str:
     return ''.join(w[0] for w in words[:2]) if len(words) > 1 else name[:2]
 
 
-def duration(td: timedelta | None) -> str:
-    if td is None:
-        return '-'
+def duration(td: timedelta) -> str:
     minutes = int(td.total_seconds() // 60)
     days, minutes = divmod(minutes, 1440)
     hours, minutes = divmod(minutes, 60)
@@ -124,7 +122,6 @@ env.filters['number'] = number
 env.filters['compact'] = compact
 env.filters['initials'] = initials
 env.filters['duration'] = duration
-env.filters['date'] = lambda d: f"{d.year}년 {d.month}월 {d.day}일"
 env.filters['numdate'] = lambda d: d.strftime('%Y.%m.%d')
 env.filters['mdate'] = lambda d: f"{d.month}월 {d.day}일" if d.year == datetime.now(KST).year else f"{d.year}년 {d.month}월 {d.day}일"
 def shortdate(d: datetime) -> str:
@@ -206,7 +203,7 @@ def daily_series(rows, days: int = 30) -> dict:
     series = []
     for i in range(days - 1, -1, -1):
         d = today - timedelta(days=i)
-        series.append({'key': d.isoformat(), 'label': f"{d.month}월 {d.day}일", 'short': f"{d.month}.{d.day}",
+        series.append({'label': f"{d.month}월 {d.day}일", 'short': f"{d.month}.{d.day}",
                        'value': counts.get(d.isoformat(), 0)})
     peak = max(s['value'] for s in series)
     # 눈금은 1, 2, 4, 5, 6, 8에 10의 거듭제곱을 곱한 값 중 최댓값 이상인 가장 작은 수
@@ -221,7 +218,7 @@ def daily_series(rows, days: int = 30) -> dict:
             continue
         break
     for s in series:
-        s['pct'] = round(s['value'] / top * 100, 2) if top else 0
+        s['pct'] = round(s['value'] / top * 100, 2)
     return {'series': series, 'top': top, 'mid': top // 2 if top % 2 == 0 else None, 'total': sum(counts.values())}
 
 
@@ -244,12 +241,9 @@ def first_ts(table: str) -> int | None:
     return db.execute(f"SELECT MIN(ts) FROM {table}").fetchone()[0]
 
 
-def tally(names, limit: int | None = None) -> list[dict]:
-    counter = Counter(names)
-    counts = counter.most_common(limit)
-    total = sum(counter.values()) or 1
-    top = counts[0][1] if counts else 1
-    return [{'name': n, 'count': c, 'bar': round(c / top * 100, 1), 'share': c / total * 100} for n, c in counts]
+def tally(names) -> list[dict]:
+    counts = Counter(names).most_common()
+    return [{'name': n, 'count': c, 'bar': round(c / counts[0][1] * 100, 1)} for n, c in counts]
 
 
 def percentile(values: list[int], q: float) -> int | None:
@@ -972,12 +966,12 @@ async def save_setting(request: web.Request):
         if not isinstance(value, dict) or not isinstance(value.get('channels', []), list):
             raise web.HTTPBadRequest()
         mode_key, list_key, modes = SCOPES[key]
-        mode = (value or {}).get('mode')
+        mode = value.get('mode')
         valid = {c['id'] for g in channel_groups(guild, SCOPE_TYPES, member) for c in g['channels']}
         # 요청자가 볼 수 없어 화면에 없던 채널은 저장된 값을 그대로 둠
         hidden = {c['id'] for g in channel_groups(guild, SCOPE_TYPES) for c in g['channels']} - valid
         kept = hidden & set(guild_settings.get(guild.id, list_key))
-        ids = sorted({i for i in map(as_int, (value or {}).get('channels') or []) if i in valid} | kept)
+        ids = sorted({i for i in map(as_int, value.get('channels') or []) if i in valid} | kept)
         if mode not in modes:
             raise web.HTTPBadRequest()
         if mode != 'all' and not ids:
