@@ -1266,7 +1266,7 @@ SAME_SITE = {'and': [{'href_matches': '/*'}, {'not': {'href_matches': '/log*'}},
                      {'not': {'href_matches': '/invite*'}}, {'not': {'href_matches': '/support'}}, {'not': {'href_matches': '/discord'}}]}
 # 서버 줄과 내 서버 목록은 화면이 표시되자마자 받아 두어 서버를 바꿀 때 왕복을 기다리지 않음. 나머지는 마우스를 올리면 미리 그림
 SPECULATION = json.dumps({
-    'prefetch': [{'where': {'and': [SAME_SITE, {'selector_matches': '.rail a, .glist a'}]}, 'eagerness': 'eager'}],
+    'prefetch': [{'where': {'and': [SAME_SITE, {'selector_matches': '.side a, .glist a'}]}, 'eagerness': 'eager'}],
     'prerender': [{'where': SAME_SITE, 'eagerness': 'moderate'}],
 })
 
