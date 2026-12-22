@@ -51,8 +51,6 @@ GONE = "없거나 지워진 대회입니다.\n-# 대회는 마지막으로 수�
 NO_CODE = "Labs 점수 계산기에서 대회를 만든 뒤 대회 코드나 주소를 넣어 다시 입력해주세요."
 NOT_OPERATOR = "이 대회의 개최자나 운영자만 불러올 수 있습니다.\n순위는 개최자가 공유한 대회 주소에서 확인해주세요."
 DOWN = "Labs에 연결하지 못했습니다.\n잠시 후 다시 시도해주세요."
-OLD_RELAY_BUTTON = "이 버튼은 더 이상 쓰지 않습니다.\n채널을 연결하려면 이 채널에서 /대회를 다시 입력해주세요."
-OLD_OFF_BUTTON = "이 버튼은 더 이상 쓰지 않습니다.\n자동 갱신을 끄려면 Labs 관리 화면에서 연결을 해제해주세요."
 
 UNCHANGED = object()
 
@@ -614,50 +612,6 @@ class GroupSelect(ui.DynamicItem[ui.Select], template=r'tg:(?P<code>[0-9A-Z]{6,7
         await redraw(interaction, self.code, self.item.values[0])
 
 
-class LiveButton(ui.DynamicItem[ui.Button], template=r'ta:(?P<code>[0-9A-Z]{6,7}):(?P<g>[A-H])'):
-    """배포 전 카드에 남은 자동 갱신 버튼"""
-    def __init__(self, code: str, group: str):
-        super().__init__(ui.Button(label="자동 갱신", style=discord.ButtonStyle.secondary,
-                                   custom_id=f"ta:{code}:{group}"))
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match['code'], match['g'])
-
-    @handle_errors(replace=False)
-    async def callback(self, interaction: discord.Interaction):
-        await reply_error(interaction, "자동 갱신을 켜려면 /대회를 다시 입력해주세요.")
-
-
-class LiveOffButton(ui.DynamicItem[ui.Button], template=r'tx:(?P<code>[0-9A-Z]{6,7}):(?P<g>[A-H])'):
-    """배포 전 안내 메시지에 남은 자동 갱신 끄기 버튼. 아무것도 바꾸지 않음"""
-    def __init__(self, code: str, group: str):
-        super().__init__(ui.Button(label="자동 갱신 끄기", style=discord.ButtonStyle.secondary,
-                                   custom_id=f"tx:{code}:{group}"))
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match['code'], match['g'])
-
-    @handle_errors(replace=False)
-    async def callback(self, interaction: discord.Interaction):
-        await reply_error(interaction, OLD_OFF_BUTTON)
-
-
-class RelayLinkButton(ui.DynamicItem[ui.Button], template=r'tl:(?P<code>[0-9A-Z]{6,7})'):
-    """배포 전 안내 메시지에 남은 결과 받기 버튼. 아무것도 바꾸지 않음"""
-    def __init__(self, code: str):
-        super().__init__(ui.Button(label="결과 받기", style=discord.ButtonStyle.secondary, custom_id=f"tl:{code}"))
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match['code'])
-
-    @handle_errors(replace=False)
-    async def callback(self, interaction: discord.Interaction):
-        await reply_error(interaction, OLD_RELAY_BUTTON)
-
-
 # 연결 사본. linked는 연결된 채널 ID로, 연결 안 된 채널의 메시지는 DB도 보지 않고 넘김.
 # /대회 연결, changed 알림, 60초 동기화는 links_lock 안에서 Labs 조회부터 사본 반영까지 한 번에 함
 
@@ -921,8 +875,7 @@ class Tournament(commands.Cog):
         self._info_failed: Dict[int, float] = {}
 
     async def cog_load(self):
-        self.client.add_dynamic_items(RefreshButton, GroupSelect, LiveButton, LiveOffButton, RelayLinkButton,
-                                      RelayRetryButton)
+        self.client.add_dynamic_items(RefreshButton, GroupSelect, RelayRetryButton)
         self.live.start()
         self.links_loop.start()
 
