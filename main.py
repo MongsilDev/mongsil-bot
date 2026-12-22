@@ -36,6 +36,10 @@ def _sentry_before_send(event, hint):
     return _redact_event(event, hint)
 
 
+# 값 전체가 비밀번호인 헤더. Sentry는 Cookie, Authorization, X-Api-Key만 알아서 가림
+_SECRET_HEADERS = {'x-bot-token', 'x-origin-auth', 'x-edge-trust'}
+
+
 def _redact_event(event, hint):
     """오류 이벤트와 성능 추적 공용. URL 자격증명이 남지 않게 가림"""
     logentry = event.get("logentry") or {}
@@ -55,7 +59,9 @@ def _redact_event(event, hint):
         request["query_string"] = redact_secrets(request["query_string"])
     headers = request.get("headers") or {}
     for k, v in headers.items():
-        if isinstance(v, str):
+        if k.lower() in _SECRET_HEADERS:
+            headers[k] = '****'
+        elif isinstance(v, str):
             headers[k] = redact_secrets(v)
     # aiohttp 브레드크럼과 span은 data의 url, http.query에 요청 주소가 그대로 있음
     for item in ((event.get("breadcrumbs") or {}).get("values") or []) + (event.get("spans") or []):

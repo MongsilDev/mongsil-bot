@@ -38,6 +38,8 @@ async def run():
             raise ValueError(URL)
         except ValueError:
             log.exception("x")
+    request = {{"headers": {{"X-Bot-Token": "{TOKEN}", "Host": "h"}}}}
+    sentry_sdk.capture_event({{"message": "m", "request": request}})
 
 asyncio.run(run())
 body = "".join(sent)
@@ -50,7 +52,7 @@ class SentryTest(unittest.TestCase):
         env = os.environ | {'SENTRY_DSN': 'http://key@127.0.0.1:1/1', 'MONGSIL_DB': ':memory:', 'BOT_TOKEN': 'x', 'API_KEY': 'x'}
         out = subprocess.run([sys.executable, '-c', SCRIPT], env=env, cwd=Path(__file__).parent.parent,
                              capture_output=True, text=True, timeout=60)
-        self.assertIn('RESULT 4 True False', out.stdout, out.stderr[-500:])
+        self.assertIn('RESULT 5 True False', out.stdout, out.stderr[-500:])
 
 
 if __name__ == '__main__':
