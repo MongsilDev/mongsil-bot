@@ -2669,6 +2669,14 @@ a.grow:hover {
   .role-opt {
     min-height: 44px;
   }
+
+  /* iOS는 글자가 16px보다 작은 입력칸을 누르면 화면을 확대함 */
+  .search input,
+  .picker-filter,
+  .text-setting textarea,
+  .select {
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 480px) {

@@ -74,6 +74,7 @@ for (const sw of document.querySelectorAll('.switch[data-url]')) {
 for (const select of document.querySelectorAll('select[data-key]')) {
   select.dataset.saved = select.value;
   select.addEventListener('change', async () => {
+    const focused = document.activeElement === select;
     select.disabled = true;
     showState(select, '');
     try {
@@ -89,6 +90,8 @@ for (const select of document.querySelectorAll('select[data-key]')) {
       showState(select, failText(e), 'error');
     } finally {
       select.disabled = select.dataset.key === 'cut_hour' && select.closest('.controls').querySelector('[data-key="alert_cut"]').value === '0';
+      // 비활성화로 풀린 포커스 복원
+      if (focused && document.activeElement === document.body) select.focus({ preventScroll: true });
     }
   });
 }
