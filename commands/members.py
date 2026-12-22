@@ -2,15 +2,18 @@
 멤버 입퇴장 기록과 공개 환영 메시지. 서버가 채널을 고른 경우에만 보냄
 """
 import asyncio
+import functools
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, Optional
 
 import discord
 from discord import ui
+from discord.ui.select import BaseSelect
 from discord.ext import commands
 
 from client import ERClient
 from utils import guild_settings, visual
+from utils.errors import DISCORD_ERRORS, handle_errors, report_error
 from utils.logging_config import get_logger
 
 logger = get_logger('입퇴장')
@@ -172,15 +175,18 @@ class _Expiring(ui.LayoutView):
         super().__init__(timeout=120)
         self.origin: Optional[discord.Interaction] = None
 
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: ui.Item) -> None:
+        await report_error(interaction, error, type(self).__name__, replace=False)
+
     async def on_timeout(self) -> None:
         if self.origin is None:
             return
         for child in self.walk_children():
-            if isinstance(child, (ui.Button, ui.Select)):
+            if isinstance(child, (ui.Button, BaseSelect)):
                 child.disabled = True
         try:
             await self.origin.edit_original_response(view=self)
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             pass
 
 
@@ -194,16 +200,19 @@ class TimeoutPick(_Expiring):
         self.add_item(ui.Container(ui.TextDisplay(f"{self.target.mention} 타임아웃"), ui.ActionRow(select)))
 
     async def pick(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        # 카드를 연 뒤 바뀐 역할로 판정
+        self.target = interaction.guild.get_member(self.target.id) or self.target
         error = _can_act(interaction, self.target, 'moderate_members')
+        seconds = int(interaction.data['values'][0])
         if not error:
-            seconds = int(interaction.data['values'][0])
             try:
                 await self.target.timeout(timedelta(seconds=seconds), reason=_reason(interaction))
             except discord.HTTPException as e:
                 error = f"타임아웃하지 못했습니다. ({e.status})"
-        label = next(label for label, sec in TIMEOUTS if not error and sec == seconds) if not error else ''
+        label = next(label for label, sec in TIMEOUTS if sec == seconds)
         self.stop()
-        await interaction.response.edit_message(view=_notice(error or f"{self.target.mention} 타임아웃 {label}"))
+        await interaction.edit_original_response(view=_notice(error or f"{self.target.mention} 타임아웃 {label}"))
 
 
 class BanConfirm(_Expiring):
@@ -215,12 +224,13 @@ class BanConfirm(_Expiring):
         self.add_item(ui.Container(ui.TextDisplay(f"{user.mention} {_name(user)}님을 차단할까요?"), ui.ActionRow(button)))
 
     async def confirm(self, interaction: discord.Interaction):
+        await interaction.response.defer()
         guild, error = interaction.guild, ''
         try:
             member = guild.get_member(self.user.id) or await guild.fetch_member(self.user.id)
         except discord.NotFound:
             member = None
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             member, error = None, "멤버 정보를 받지 못했습니다.\n잠시 후 다시 시도해주세요."
         error = error or _can_act(interaction, member, 'ban_members')
         if not error:
@@ -230,7 +240,7 @@ class BanConfirm(_Expiring):
             except discord.HTTPException as e:
                 error = f"차단하지 못했습니다. ({e.status})"
         self.stop()
-        await interaction.response.edit_message(view=_notice(error or f"{self.user.mention} {_name(self.user)} 차단"))
+        await interaction.edit_original_response(view=_notice(error or f"{self.user.mention} {_name(self.user)} 차단"))
 
 
 class UnbanConfirm(_Expiring):
@@ -243,6 +253,7 @@ class UnbanConfirm(_Expiring):
                                    ui.ActionRow(button)))
 
     async def confirm(self, interaction: discord.Interaction):
+        await interaction.response.defer()
         error = _can_act(interaction, None, 'ban_members')
         if not error:
             try:
@@ -252,7 +263,7 @@ class UnbanConfirm(_Expiring):
             except discord.HTTPException as e:
                 error = f"차단을 해제하지 못했습니다. ({e.status})"
         self.stop()
-        await interaction.response.edit_message(
+        await interaction.edit_original_response(
             view=_notice(error or f"{self.user.mention} {_name(self.user)} 차단 해제"))
 
 
@@ -271,23 +282,29 @@ class MemberAction(ui.DynamicItem[ui.Button], template=r'ml:(?P<act>info|mute|ba
     async def from_custom_id(cls, interaction, item, match):
         return cls(match['act'], int(match['uid']))
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         guild = interaction.guild
         if guild is None:
             return
+        send = functools.partial(interaction.response.send_message, ephemeral=True)
         member = guild.get_member(self.user_id)
-        if member is None and self.act != 'unban':
-            try:
-                member = await guild.fetch_member(self.user_id)
-            except discord.HTTPException:
-                member = None
+        if member is None:
+            # 디스코드에서 멤버를 받는 동안 응답 기한 3초를 넘길 수 있음
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            send = interaction.followup.send
+            if self.act != 'unban':
+                try:
+                    member = await guild.fetch_member(self.user_id)
+                except discord.NotFound:
+                    pass
         if self.act == 'info':
             try:
                 user = member or await interaction.client.fetch_user(self.user_id)
-            except discord.HTTPException:
-                await interaction.response.send_message(view=_notice("사용자를 찾지 못했습니다."), ephemeral=True)
+            except discord.NotFound:
+                await send(view=_notice("사용자를 찾지 못했습니다."))
                 return
-            await interaction.response.send_message(view=info_layout(user, member), ephemeral=True)
+            await send(view=info_layout(user, member))
             return
         if self.act == 'mute':
             error = "서버에 없는 사용자입니다." if member is None else _can_act(interaction, member, 'moderate_members')
@@ -298,11 +315,11 @@ class MemberAction(ui.DynamicItem[ui.Button], template=r'ml:(?P<act>info|mute|ba
             if not error:
                 try:
                     user = member or await interaction.client.fetch_user(self.user_id)
-                except discord.HTTPException:
+                except discord.NotFound:
                     error = "사용자를 찾지 못했습니다."
             confirm = UnbanConfirm if self.act == 'unban' else BanConfirm
             view = _notice(error) if error else confirm(user)
-        await interaction.response.send_message(view=view, ephemeral=True)
+        await send(view=view)
         if isinstance(view, _Expiring):
             view.origin = interaction
 
@@ -329,7 +346,7 @@ class Members(commands.Cog):
                 vanity = await guild.vanity_invite()
                 if vanity:
                     uses[vanity.code] = vanity.uses or 0
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             return None
         return uses
 
@@ -390,7 +407,7 @@ class Members(commands.Cog):
             return f"`{code}` 서버 고유 주소"
         try:
             invite = discord.utils.get(await guild.invites(), code=code)
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             invite = None
         if invite is None:
             return f"`{code}`"
@@ -402,7 +419,7 @@ class Members(commands.Cog):
             return None
         try:
             return await guild.vanity_invite()
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             return None
 
     async def bot_adder(self, guild: discord.Guild, bot_id: int) -> str:
@@ -420,7 +437,7 @@ class Members(commands.Cog):
                     break
                 if entry.action in actions and getattr(entry.target, 'id', None) == target_id:
                     return entry
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             pass
         return None
 
@@ -446,7 +463,7 @@ class Members(commands.Cog):
         try:
             user = await self.client.fetch_user(member.id)
             banner = user.banner.url if user.banner else ''
-        except discord.HTTPException:
+        except DISCORD_ERRORS:
             pass
         await self.send(guild, 'alert_join', lambda: join_layout(member, guild.member_count or 0, invite, banner))
 

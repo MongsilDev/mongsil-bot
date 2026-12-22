@@ -3,11 +3,11 @@ LayoutView 기반 공통 레이아웃 유틸리티
 discord.py 2.7+ Components V2 사용
 """
 import asyncio
-import aiohttp
 import logging
 import time
 import discord
 from discord import ui
+from discord.ui.select import BaseSelect
 from typing import Optional
 
 
@@ -62,13 +62,18 @@ class CooldownLayoutView(ui.LayoutView):
 
         return True
 
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: ui.Item) -> None:
+        from .errors import report_error
+        await report_error(interaction, error, type(item).__name__, replace=False)
+
     async def on_timeout(self) -> None:
+        from .errors import DISCORD_ERRORS
         if not self.message:
             return
 
         changed = False
         for child in self.walk_children():
-            if (isinstance(child, ui.Select) or isinstance(child, ui.Button) and child.style != discord.ButtonStyle.link) \
+            if (isinstance(child, BaseSelect) or isinstance(child, ui.Button) and child.style != discord.ButtonStyle.link) \
                     and not child.disabled:
                 child.disabled = True
                 changed = True
@@ -76,7 +81,7 @@ class CooldownLayoutView(ui.LayoutView):
         if changed:
             try:
                 await self.message.edit(view=self)
-            except (discord.HTTPException, aiohttp.ClientError, OSError):
+            except DISCORD_ERRORS:
                 pass
 
 
@@ -124,7 +129,7 @@ async def send_card(interaction: discord.Interaction, loading: str, build, fast_
     """결과가 fast_reply초(기본 FAST_REPLY_SECONDS) 안에 준비되면 바로 보내고, 늦으면 로딩 카드를 먼저 보낸 뒤 교체. 이미 응답한 인터랙션은 새 메시지로.
     fast_reply가 0이면 로딩 카드를 바로 보냄. 첨부가 있는 첫 응답은 로딩 카드 수정보다 0.3~0.5초 느림(장부 518)"""
     from . import visual
-    from .errors import NotFoundError, ValidationError
+    from .errors import DISCORD_ERRORS, NotFoundError, ValidationError
     if not interaction.response.is_done():
         if fast_reply is None:
             fast_reply = FAST_REPLY_SECONDS
@@ -143,7 +148,7 @@ async def send_card(interaction: discord.Interaction, loading: str, build, fast_
                 try:
                     await interaction.delete_original_response()
                     interaction.extras['loading_deleted'] = True
-                except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError):
+                except DISCORD_ERRORS:
                     pass
                 raise
             message = await interaction.edit_original_response(view=view, embeds=[], attachments=visual.files_of(view))

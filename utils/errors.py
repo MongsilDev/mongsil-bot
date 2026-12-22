@@ -1,7 +1,6 @@
 """
 에러 처리 유틸리티
 """
-import asyncio
 import re
 
 import aiohttp
@@ -23,6 +22,11 @@ def redact_secrets(text) -> str:
     """로그, 에러 메시지에 실릴 문자열에서 URL 자격증명을 가린다."""
     return _SECRET_PATH.sub(r"\1****", _SECRET_QS.sub(r"\1=****", str(text)))
 
+
+# 디스코드 요청 하나가 실패할 때 나는 예외. 연결 끊김과 시간 초과는 HTTPException으로 감싸지지 않음
+DISCORD_ERRORS = (discord.HTTPException, aiohttp.ClientError, OSError)
+
+GENERIC_ERROR = "오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
 
 TRANSIENT_EXC_NAMES = frozenset((
     "TimeoutError", "ConnectTimeoutError", "ReadTimeout", "ConnectionError",
@@ -50,7 +54,7 @@ class BotError(Exception):
     """봇 관련 기본 예외 클래스"""
     def __init__(self, message: str, user_message: Optional[str] = None):
         self.message = message
-        self.user_message = user_message or "오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
+        self.user_message = user_message or GENERIC_ERROR
         super().__init__(self.message)
 
 class APIError(BotError):
@@ -84,13 +88,13 @@ def _find_interaction(args) -> Optional[discord.Interaction]:
     return None
 
 
-async def _send_error(interaction: discord.Interaction, error_text: str):
-    """에러 LayoutView를 전송합니다. 로딩 메시지가 있으면 교체합니다."""
+async def _send_error(interaction: discord.Interaction, error_text: str, replace: bool = True):
+    """에러 LayoutView를 전송합니다. 로딩 메시지가 있으면 교체합니다. replace가 False면 누른 카드를 두고 본인에게만 보냅니다."""
     layout = create_error_layout(error_text)
     try:
         if not interaction.response.is_done():
             await interaction.response.send_message(view=layout, ephemeral=True)
-        elif interaction.extras.get('loading_deleted'):
+        elif not replace or interaction.extras.get('loading_deleted'):
             await interaction.followup.send(view=layout, ephemeral=True)
         else:
             # 로딩 메시지를 에러로 교체 시도, 실패 시 followup
@@ -100,55 +104,47 @@ async def _send_error(interaction: discord.Interaction, error_text: str):
                 await interaction.followup.send(view=layout, ephemeral=True)
     except discord.NotFound:
         logger.debug("에러 응답 전송 생략: 만료된 인터랙션")
-    except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"에러 응답 전송 실패: {type(e).__name__}: {e}")
 
 
-def handle_errors(
-    user_message: str = "명령어 실행 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.",
-    log_error: bool = True
-):
+async def report_error(interaction: Optional[discord.Interaction], e: Exception, where: str,
+                       user_message: str = GENERIC_ERROR, replace: bool = True) -> None:
+    """예외 기록과 사용자 안내"""
+    if isinstance(e, BotError):
+        # 오타 조회, 기록 없음 같은 예상된 유저 조건은 WARNING. Sentry는 ERROR 이상만 수집
+        expected = isinstance(e, (NotFoundError, ValidationError))
+        if expected or is_transient(e):
+            logger.warning(f"BotError in {where}: {e.message}")
+        else:
+            logger.error("BotError in %s: %s", where, e.message, exc_info=e)
+        # 게임 점검은 봇 오류 집계에서 제외
+        status = 'user' if expected else 'down' if isinstance(e, ServiceDownError) else 'error'
+        user_message = e.user_message
+    # 10062는 응답 기한이 지난 인터랙션이라 답할 곳이 없음
+    elif isinstance(e, discord.NotFound) and e.code == 10062:
+        logger.warning(f"만료된 인터랙션 {where}: {e}")
+        # 사용자에게는 응답 없음으로 보인 실패라 오류로 기록
+        status = 'error'
+        user_message = None
+    else:
+        logger.error(f"Unexpected error in {where}: {e}", exc_info=e)
+        status = 'error'
+    if interaction:
+        interaction.extras['status'] = status
+        if user_message:
+            await _send_error(interaction, user_message, replace)
+
+
+def handle_errors(user_message: str = GENERIC_ERROR, replace: bool = True):
     """에러 처리를 위한 데코레이터"""
     def decorator(func: Callable) -> Callable:
         @wraps(func)
         async def wrapper(*args, **kwargs):
             try:
                 return await func(*args, **kwargs)
-            except BotError as e:
-                if log_error:
-                    # 오타 조회, 기록 없음 같은 예상된 유저 조건은 WARNING으로 남긴다.
-                    # Sentry는 ERROR 이상만 수집하므로 노이즈가 되지 않는다.
-                    if isinstance(e, (NotFoundError, ValidationError)) or is_transient(e):
-                        logger.warning(f"BotError in {func.__name__}: {e.message}")
-                    else:
-                        logger.error("BotError in %s: %s", func.__name__, e.message, exc_info=e)
-
-                interaction = _find_interaction(args)
-                if interaction:
-                    if isinstance(e, (NotFoundError, ValidationError)):
-                        interaction.extras['status'] = 'user'
-                    else:
-                        # 게임 점검은 봇 오류로 세지 않음
-                        interaction.extras['status'] = 'down' if isinstance(e, ServiceDownError) else 'error'
-                    await _send_error(interaction, e.user_message)
-
-                return None
             except Exception as e:
-                # 10062는 응답 기한이 지난 인터랙션이라 답할 곳이 없음
-                if isinstance(e, discord.NotFound) and e.code == 10062:
-                    logger.warning(f"만료된 인터랙션 {func.__name__}: {e}")
-                    # 사용자에게는 응답 없음으로 보인 실패라 오류로 기록
-                    if interaction := _find_interaction(args):
-                        interaction.extras['status'] = 'error'
-                    return None
-                if log_error:
-                    logger.error(f"Unexpected error in {func.__name__}: {e}", exc_info=True)
-
-                interaction = _find_interaction(args)
-                if interaction:
-                    interaction.extras['status'] = 'error'
-                    await _send_error(interaction, user_message)
-
+                await report_error(_find_interaction(args), e, func.__name__, user_message, replace)
                 return None
         return wrapper
     return decorator

@@ -87,6 +87,12 @@ class MemberEventTest(unittest.IsolatedAsyncioTestCase):
         await self.cog.on_member_join(user(guild=self.guild))
         self.assertEqual(self.texts(), ["new\\_user님 환영합니다. 서버 12명"])
 
+    async def test_join_recorded_when_discord_unreachable(self):
+        guild_settings.put(GUILD, 'alert_join', 300)
+        self.cog.client.fetch_user = mock.AsyncMock(side_effect=OSError('끊김'))
+        await self.cog.on_member_join(user(guild=self.guild))
+        self.assertTrue(self.texts()[0].startswith("### 입장"))
+
     async def test_deleted_channel_turns_off(self):
         guild_settings.put(GUILD, 'alert_join', 301)
         await self.cog.on_member_join(user(guild=self.guild))
@@ -102,7 +108,7 @@ class UnbanTest(unittest.IsolatedAsyncioTestCase):
     def interaction(self, perms):
         guild = SimpleNamespace(unban=mock.AsyncMock(), me=SimpleNamespace(guild_permissions=discord.Permissions.all()))
         return SimpleNamespace(guild=guild, user=SimpleNamespace(guild_permissions=perms),
-                               response=SimpleNamespace(edit_message=mock.AsyncMock()))
+                               edit_original_response=mock.AsyncMock(), response=SimpleNamespace(defer=mock.AsyncMock()))
 
     async def test_needs_ban_permission(self):
         interaction = self.interaction(discord.Permissions.none())
@@ -113,7 +119,7 @@ class UnbanTest(unittest.IsolatedAsyncioTestCase):
         interaction = self.interaction(discord.Permissions(ban_members=True))
         await members.UnbanConfirm(user()).confirm(interaction)
         interaction.guild.unban.assert_awaited_once()
-        self.assertTrue(helpers.text_of(interaction.response.edit_message.call_args.kwargs['view']).endswith("차단 해제"))
+        self.assertTrue(helpers.text_of(interaction.edit_original_response.call_args.kwargs['view']).endswith("차단 해제"))
 
 
 class BanTest(unittest.IsolatedAsyncioTestCase):
@@ -122,11 +128,46 @@ class BanTest(unittest.IsolatedAsyncioTestCase):
         guild = SimpleNamespace(owner_id=1, get_member=lambda uid: None, fetch_member=mock.AsyncMock(return_value=target),
                                 ban=mock.AsyncMock(),
                                 me=SimpleNamespace(guild_permissions=discord.Permissions.all(), top_role=9))
-        interaction = SimpleNamespace(guild=guild, response=SimpleNamespace(edit_message=mock.AsyncMock()),
+        interaction = SimpleNamespace(guild=guild, response=SimpleNamespace(defer=mock.AsyncMock()),
+                                      edit_original_response=mock.AsyncMock(),
                                       user=SimpleNamespace(id=2, guild_permissions=discord.Permissions(ban_members=True), top_role=3))
         await members.BanConfirm(user()).confirm(interaction)
         guild.ban.assert_not_awaited()
-        self.assertIn("내 역할보다", helpers.text_of(interaction.response.edit_message.call_args.kwargs['view']))
+        self.assertIn("내 역할보다", helpers.text_of(interaction.edit_original_response.call_args.kwargs['view']))
+
+
+class ButtonTest(unittest.IsolatedAsyncioTestCase):
+    def interaction(self, **guild):
+        interaction = mock.MagicMock(spec=discord.Interaction)
+        interaction.extras = {}
+        interaction.guild = SimpleNamespace(get_member=lambda uid: None, **guild)
+        interaction.response.defer = mock.AsyncMock()
+        interaction.response.is_done = lambda: interaction.response.defer.await_count > 0
+        interaction.followup.send = mock.AsyncMock()
+        interaction.client.fetch_user = mock.AsyncMock(return_value=user())
+        return interaction
+
+    async def test_unknown_member_deferred_first(self):
+        missing = discord.NotFound(SimpleNamespace(status=404, reason=''), '')
+        interaction = self.interaction(fetch_member=mock.AsyncMock(side_effect=missing))
+        await members.MemberAction('mute', UID).callback(interaction)
+        interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+        self.assertIn("서버에 없는 사용자입니다.", helpers.text_of(interaction.followup.send.call_args.kwargs['view']))
+
+    async def test_network_error_is_not_missing_member(self):
+        interaction = self.interaction(fetch_member=mock.AsyncMock(side_effect=OSError('끊김')))
+        with self.assertLogs('mongsil-bot.errors', 'ERROR'):
+            await members.MemberAction('mute', UID).callback(interaction)
+        self.assertIn("오류가 발생했습니다.", helpers.text_of(interaction.followup.send.call_args.kwargs['view']))
+        interaction.edit_original_response.assert_not_called()
+
+    async def test_view_error_keeps_card_and_answers(self):
+        interaction = self.interaction()
+        interaction.response.send_message = mock.AsyncMock()
+        view = settings.CooldownLayoutView()
+        with self.assertLogs('mongsil-bot.errors', 'ERROR'):
+            await view.on_error(interaction, RuntimeError('오류'), discord.ui.Button())
+        self.assertTrue(interaction.response.send_message.call_args.kwargs['ephemeral'])
 
 
 class MigrateTest(unittest.TestCase):

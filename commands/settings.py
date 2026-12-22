@@ -219,6 +219,7 @@ class DetailsModal(ui.Modal):
         self.add_item(ui.Label(text="매일 이터컷 시각", component=self.cut_hour))
         self.add_item(ui.Label(text="초대 링크 정리", component=self.invite_days))
 
+    @handle_errors(replace=False)
     async def on_submit(self, interaction: Interaction):
         view, guild, member = self.view, interaction.guild, interaction.user
         gid = view.guild_id
@@ -276,6 +277,7 @@ class MembersModal(ui.Modal):
                                  default=guild_settings.get(gid, 'welcome_text') or WELCOME_DEFAULT)
         self.add_item(ui.Label(text="환영 문구", component=self.text))
 
+    @handle_errors(replace=False)
     async def on_submit(self, interaction: Interaction):
         view, guild, member = self.view, interaction.guild, interaction.user
         gid = view.guild_id

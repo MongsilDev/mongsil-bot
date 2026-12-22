@@ -20,7 +20,7 @@ from utils import app_emojis, visual
 from utils.api_client import api_client
 from utils.config import config
 from utils.character_names import CHARACTER_NAMES
-from utils.errors import NotFoundError, ServiceDownError, ValidationError, handle_errors
+from utils.errors import DISCORD_ERRORS, NotFoundError, ServiceDownError, ValidationError, handle_errors
 from utils.layouts import create_error_layout, send_card
 from utils.logging_config import get_logger
 from utils.usage_db import db
@@ -166,7 +166,7 @@ async def host_name(b: dict, guild: Optional[discord.Guild]) -> str:
         if member is None:
             try:
                 member = await guild.fetch_member(int(host['id']))
-            except discord.HTTPException:
+            except DISCORD_ERRORS:
                 member = None
         if member is not None:
             return member.display_name
@@ -520,7 +520,7 @@ async def reply_private(interaction: discord.Interaction, text: str) -> None:
         return
     try:
         await interaction.delete_original_response()
-    except discord.HTTPException:
+    except DISCORD_ERRORS:
         pass
     await interaction.followup.send(view=info_view(text), ephemeral=True)
 
@@ -607,6 +607,7 @@ class RefreshButton(ui.DynamicItem[ui.Button], template=r'tr:(?P<code>[0-9A-Z]{6
     async def from_custom_id(cls, interaction, item, match):
         return cls(match['code'], match['g'])
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         if await card_too_soon(interaction):
             return
@@ -623,6 +624,7 @@ class GroupSelect(ui.DynamicItem[ui.Select], template=r'tg:(?P<code>[0-9A-Z]{6,7
     async def from_custom_id(cls, interaction, item, match):
         return cls(match['code'], list(GROUPS[:int(match['n'])]))
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         if await card_too_soon(interaction):
             return
@@ -639,6 +641,7 @@ class LiveButton(ui.DynamicItem[ui.Button], template=r'ta:(?P<code>[0-9A-Z]{6,7}
     async def from_custom_id(cls, interaction, item, match):
         return cls(match['code'], match['g'])
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         await reply_error(interaction, "자동 갱신을 켜려면 /대회를 다시 입력해주세요.")
 
@@ -653,6 +656,7 @@ class LiveOffButton(ui.DynamicItem[ui.Button], template=r'tx:(?P<code>[0-9A-Z]{6
     async def from_custom_id(cls, interaction, item, match):
         return cls(match['code'], match['g'])
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         await reply_error(interaction, OLD_OFF_BUTTON)
 
@@ -666,6 +670,7 @@ class RelayLinkButton(ui.DynamicItem[ui.Button], template=r'tl:(?P<code>[0-9A-Z]
     async def from_custom_id(cls, interaction, item, match):
         return cls(match['code'])
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         await reply_error(interaction, OLD_RELAY_BUTTON)
 
@@ -776,7 +781,7 @@ async def delete_quietly(message) -> None:
         await message.delete()
     except (discord.NotFound, discord.Forbidden):
         pass
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"결과 메시지 지우기 실패: {type(e).__name__}: {e}")
 
 
@@ -789,6 +794,7 @@ class RelayRetryButton(ui.DynamicItem[ui.Button], template=r'tq:(?P<key>[0-9]+)'
     async def from_custom_id(cls, interaction, item, match):
         return cls(int(match['key']))
 
+    @handle_errors(replace=False)
     async def callback(self, interaction: discord.Interaction):
         kept = _kept.get(self.key)
         if not kept or kept[0] < time.monotonic():
@@ -816,7 +822,7 @@ class RelayRetryButton(ui.DynamicItem[ui.Button], template=r'tq:(?P<key>[0-9]+)'
             _pending.pop(message_id, None)
             if cog:
                 await cog.relay_unlinked(channel_id)
-            await interaction.message.delete()
+            await delete_quietly(interaction.message)
         elif status == 'invalid':
             _pending.pop(message_id, None)
             await interaction.edit_original_response(view=create_error_layout(NOT_CSV))
@@ -875,7 +881,7 @@ async def channel_list(client: discord.Client, user_id: int) -> dict:
     async def one(guild: discord.Guild) -> Optional[dict]:
         try:
             member = await guild.fetch_member(user_id)
-        except (discord.HTTPException, asyncio.TimeoutError):
+        except DISCORD_ERRORS:
             return None
         channels = guild_channels(guild, member)
         return {'id': str(guild.id), 'name': guild.name, 'channels': channels} if channels else None
@@ -999,7 +1005,7 @@ class Tournament(commands.Cog):
         except (NotFoundError, ServiceDownError, ValidationError) as e:
             logger.warning(f"결과 순위 이미지 조회 실패 {code}: {e.message}")
             return False
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"결과 순위 이미지 실패 {code}: {type(e).__name__}: {e}")
             return False
         return True
@@ -1108,7 +1114,7 @@ class Tournament(commands.Cog):
         notice = self.client.get_partial_messageable(row['channel_id']).get_partial_message(row['message_id'])
         try:
             await notice.edit(view=notice_view(json.loads(row['board']), state, image=has_image(row['notice'])))
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.info(f"자동 갱신 안내 고치기 실패 {row['code']} {state}: {type(e).__name__}")
         logger.info(f"자동 갱신 멈춤 {row['code']} {row['grp']} {state}")
 
@@ -1129,7 +1135,7 @@ class Tournament(commands.Cog):
         if png:
             try:
                 image_id = await post_round(channel, b, png, None)
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"자동 갱신 첫 이미지 실패 {b['code']}: {type(e).__name__}: {e}")
             else:
                 if live_get(message_id):
@@ -1157,9 +1163,9 @@ class Tournament(commands.Cog):
             logger.info(f"연결 안내 실패 {code} {group}: {e.message}")
             if isinstance(e, ServiceDownError):
                 _retry[channel_id] = link
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"연결 안내 메시지 실패 {code}: {type(e).__name__}: {e}")
-            if e.status >= 500:
+            if getattr(e, 'status', 500) >= 500:
                 _retry[channel_id] = link
 
     # 연결 사본 맞추기. 모두 links_lock 안에서 부름
@@ -1299,11 +1305,11 @@ class Tournament(commands.Cog):
                 continue
             try:
                 loaded.append((a, await a.read()))
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"결과 파일 내려받기 실패: {type(e).__name__}")
                 try:
                     await message.reply(view=create_error_layout(DOWNLOAD_FAILED), mention_author=False)
-                except discord.HTTPException:
+                except DISCORD_ERRORS:
                     pass
         before = self.posted_before(message.channel.id)
         added, kept = [], set()
@@ -1313,7 +1319,7 @@ class Tournament(commands.Cog):
             r = None
             try:
                 r = await self.relay_one(message, a, data)
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"결과 전달 답장 실패: {type(e).__name__}: {e}")
             except Exception:
                 logger.error("결과 전달 처리 실패", exc_info=True)
@@ -1336,7 +1342,7 @@ class Tournament(commands.Cog):
             for r in added:
                 try:
                     await message.reply(view=result_view(r), mention_author=False)
-                except discord.HTTPException as e:
+                except DISCORD_ERRORS as e:
                     logger.warning(f"결과 전달 답장 실패: {type(e).__name__}: {e}")
             return
         if complete and not kept and added and message.channel.permissions_for(message.guild.me).manage_messages:

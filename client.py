@@ -1,5 +1,4 @@
 import asyncio
-import aiohttp
 import signal
 
 import discord
@@ -12,7 +11,7 @@ import os
 import time
 
 from utils.config import config
-from utils.errors import ServiceDownError
+from utils.errors import DISCORD_ERRORS, ServiceDownError
 from utils.layouts import create_error_layout, elapsed_ms
 from utils.logging_config import get_logger
 from utils.api_client import api_client
@@ -167,7 +166,7 @@ class ERClient(commands.Bot):
                 guild_settings.put(guild_id, 'invite_days', 0)
                 guild_settings.log(guild_id, "초대 링크 정리: 끔, 서버 관리 권한 없음", source='bot')
                 logger.warning(f"초대 정리 권한 없음, 끔: {guild_id}")
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"초대 정리 실패: {guild_id} {type(e).__name__}: {e}")
 
     @prune_invites.before_loop
@@ -202,7 +201,7 @@ class ERClient(commands.Bot):
         try:
             await interaction.response.send_message(
                 view=create_error_layout(f"명령어는 {where} 채널에서 써주세요."), ephemeral=True)
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"채널 제한 안내 전송 실패: {e}")
         record_command(interaction.guild_id, interaction.user.id, interaction.data.get('name', ''), 'user', 0)
         return False
@@ -264,7 +263,7 @@ class ERClient(commands.Bot):
                 await interaction.followup.send(view=layout, ephemeral=True)
         except discord.NotFound:
             logger.debug("에러 응답 전송 생략: 만료된 인터랙션")
-        except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"에러 응답 전송 실패: {type(e).__name__}: {e}")
 
     async def close(self):
