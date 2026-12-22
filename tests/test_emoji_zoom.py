@@ -81,6 +81,20 @@ class ZoomMessageTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, ['send', 'delete'])
         self.assertTrue(self.hook.send.await_args.kwargs['wait'])
 
+    async def test_zooms_only_a_single_custom_emoji(self):
+        emoji = '<:smile:123456789012345678>'
+        for content, url in ((emoji, '123456789012345678.png'), (f' {emoji}\n', '123456789012345678.png'),
+                             ('<a:wave_1:123456789012345678>', '123456789012345678.gif'),
+                             (emoji * 2, None), (f'{emoji} 안녕', None), (f'안녕{emoji}', None), ('😀', None), ('', None),
+                             ('<:smile:123>', None), ('<:한글:123456789012345678>', None), ('<@123456789012345678>', None)):
+            with self.subTest(content=content):
+                self.hook.send.reset_mock()
+                message = self.message()
+                message.content = content
+                await emoji_zoom.process_emoji_zoom(message)
+                sent = self.hook.send.await_args
+                self.assertEqual(sent and sent.kwargs['content'], url and f'https://cdn.discordapp.com/emojis/{url}')
+
     async def test_keeps_messages_with_other_content(self):
         for extra in ({'attachments': [mock.Mock()]}, {'stickers': [mock.Mock()]}, {'reference': mock.Mock()},
                       {'message_snapshots': [mock.Mock()]}, {'poll': mock.Mock()}):

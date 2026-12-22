@@ -3,7 +3,6 @@
 """
 import asyncio
 
-import aiohttp
 import discord
 import json
 import os
@@ -41,8 +40,7 @@ WEBHOOK_NAME = "몽실봇 이모지 확대"
 EMOJI_CDN_BASE = "https://cdn.discordapp.com/emojis/"
 AVATAR_SIZE = 1024
 
-# 커스텀 이모지 패턴 (여러 개 감지용)
-CUSTOM_EMOJI_PATTERN = re.compile(r'<a?:\w+:\d+>')
+CUSTOM_EMOJI_PATTERN = re.compile(r'<a?:[A-Za-z0-9_]+:[0-9]{13,20}>')
 
 def load_disabled_servers() -> Set[int]:
     """이모지 확대 기능이 비활성화된 서버 목록을 로드합니다. 읽지 못하면 빈 목록을 주고 저장을 막습니다."""
@@ -92,8 +90,6 @@ def save_disabled_servers(disabled_servers: Set[int]) -> bool:
 
 async def disable_emoji_zoom_and_notify(guild_id: int, channel: discord.abc.Messageable) -> None:
     """이모지 확대 기능을 비활성화하고 알림을 보냅니다."""
-    global _webhook_permission_notified
-
     # 비활성화는 항상 수행한다. 알림 캐시로 비활성화까지 건너뛰면
     # 저장 실패 후 같은 서버에서 Forbidden을 무한 반복한다.
     disabled_servers = set(load_disabled_servers())
@@ -239,7 +235,7 @@ async def _delete_original(message: discord.Message) -> None:
         await message.delete()
     except (discord.Forbidden, discord.NotFound):
         pass  # 메시지 관리 권한이 없으면 원본과 확대본이 함께 남음
-    except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"원본 이모지 삭제 실패 (채널 {message.channel.id}): {type(e).__name__} {e}")
 
 
@@ -259,27 +255,11 @@ async def process_emoji_zoom(message: discord.Message) -> None:
     if message.attachments or message.stickers or message.reference or message.message_snapshots or message.poll:
         return
 
+    # 커스텀 이모지 하나만 보낸 메시지가 대상
     content = message.content.strip()
-    length = len(content)
-    if (length < 10 or length > 100 or
-        content[0] != '<' or content[-1] != '>' or ':' not in content):
+    if not CUSTOM_EMOJI_PATTERN.fullmatch(content):
         return
-
-    # 커스텀 이모지가 2개 이상이면 확대하지 않음
-    emoji_matches = CUSTOM_EMOJI_PATTERN.findall(content)
-    if len(emoji_matches) != 1:
-        return
-
-    # 이모지 외에 다른 텍스트가 있으면 확대하지 않음
-    if content != emoji_matches[0]:
-        return
-
-    try:
-        emoji = discord.PartialEmoji.from_str(content)
-        if not emoji:
-            return
-    except (ValueError, AttributeError):
-        return
+    emoji = discord.PartialEmoji.from_str(content)
 
     # 이미지나 외부 이모지 권한이 없는 유저가 확대로 우회하지 못하게 함
     perms = message.channel.permissions_for(message.author)
@@ -317,17 +297,9 @@ async def process_emoji_zoom(message: discord.Message) -> None:
             if not webhook:
                 return
             await send_zoom(webhook)
-    except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"확대 이모지 전송 실패 (채널 {message.channel.id}): {type(e).__name__} {e}")
         return
 
     record_zoom(guild_id, message.author.id)
     await _delete_original(message)
-
-async def cleanup_emoji_zoom_cache():
-    """이모지 확대 관련 캐시를 정리합니다."""
-    global _webhook_cache, _disabled_servers_cache, _webhook_permission_notified
-    _webhook_cache.clear()
-    _disabled_servers_cache = None
-    _webhook_permission_notified.clear()
-    logger.info("이모지 확대 캐시 비움")
