@@ -654,11 +654,6 @@ img {
   text-align: right;
 }
 
-.now-trend .spark {
-  height: 56px;
-  margin: 0 0 8px;
-}
-
 .now-row {
   display: grid;
   /* 가장 긴 이름인 「이터니티 8,300 달성」이 한 줄에 들어가는 폭 */
@@ -693,10 +688,6 @@ img {
   margin-left: 0;
 }
 
-.now-row .season {
-  margin-top: 0;
-}
-
 .chart-empty {
   position: absolute;
   inset: 0;
@@ -709,7 +700,7 @@ img {
 
 .score {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   background: var(--line);
   border-block: 1px solid var(--line-strong);
@@ -720,7 +711,7 @@ img {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 18px 24px 22px;
+  padding: 16px 18px 18px;
   background: var(--bg);
 }
 
@@ -733,13 +724,9 @@ img {
   font-size: 14px;
 }
 
-.score-cell dt .dot {
-  margin-right: 0;
-}
-
 .score-value {
   color: var(--fg);
-  font-size: 38px;
+  font-size: 30px;
   line-height: 1;
   margin-top: 4px;
 }
@@ -766,8 +753,8 @@ img {
 .spark {
   display: block;
   width: 100%;
-  height: 32px;
-  margin-top: 8px;
+  height: 56px;
+  margin: 0 0 8px;
   overflow: visible;
 }
 
@@ -781,21 +768,8 @@ img {
 .season {
   display: grid;
   gap: 8px;
-  margin-top: 10px;
   color: var(--faint);
   font-size: 13px;
-}
-
-.score-6 {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
-.score-6 .score-value {
-  font-size: 30px;
-}
-
-.score-6 .score-cell {
-  padding: 16px 18px 18px;
 }
 
 .delta {
@@ -1379,10 +1353,6 @@ a.grow:hover {
   text-wrap: pretty;
 }
 
-.doc .nb {
-  white-space: nowrap;
-}
-
 .doc p + p {
   margin-top: 12px;
 }
@@ -1403,10 +1373,6 @@ a.grow:hover {
 .doc .doc-table th,
 .doc .doc-table td {
   padding-right: 18px;
-}
-
-.doc strong {
-  color: var(--fg);
 }
 
 .doc a {
@@ -2229,7 +2195,7 @@ a.grow:hover {
 }
 
 @media (max-width: 1100px) {
-  .score-6 {
+  .score {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
@@ -2271,7 +2237,7 @@ a.grow:hover {
     column-gap: 16px;
   }
 
-  .now-row .season {
+  .season {
     grid-column: 1 / -1;
     margin-top: 12px;
   }
@@ -2483,11 +2449,8 @@ a.grow:hover {
   }
 
   .cmd-tabs button {
-    flex: none;
-  }
-
-  .cmd-tabs button {
     display: block;
+    flex: none;
     padding: 9px 10px;
   }
 
@@ -2564,20 +2527,11 @@ a.grow:hover {
     display: none;
   }
 
-  .score,
-  .score-6 {
+  .score {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .score-cell {
-    padding: 14px 14px 16px;
-  }
-
   .score-value {
-    font-size: 28px;
-  }
-
-  .score-6 .score-value {
     font-size: 24px;
   }
 
