@@ -121,6 +121,8 @@ def _start_build(interaction: discord.Interaction, build) -> asyncio.Future:
         interaction.extras['built_ms'] = elapsed_ms(interaction)
         interaction.extras['api_ms'] = int(timing['api'] * 1000)
         interaction.extras['sem_ms'] = int(timing['sem'] * 1000)
+        # 로딩 카드 전송이 먼저 실패하면 결과를 기다리는 곳이 없어 예외를 여기서 읽음
+        task.cancelled() or task.exception()
     task.add_done_callback(done)
     return task
 

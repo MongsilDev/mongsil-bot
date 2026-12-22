@@ -37,6 +37,20 @@ class WebhookForbiddenNotifyTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         thread.send.assert_awaited_once()
 
+    async def test_warmup_continues_after_network_error(self):
+        hook = mock.Mock(channel_id=20, type=discord.WebhookType.incoming)
+        hook.name, hook.user.id = emoji_zoom.WEBHOOK_NAME, 5
+        guilds = [mock.Mock(id=n) for n in (1, 2)]
+        for guild in guilds:
+            guild.me.id = 5
+        guilds[0].webhooks = mock.AsyncMock(side_effect=OSError("끊김"))
+        guilds[1].webhooks = mock.AsyncMock(return_value=[hook])
+        with mock.patch.object(emoji_zoom, "recent_zoom_guilds", return_value={1, 2}), \
+             mock.patch.object(emoji_zoom, "load_disabled_servers", return_value=set()), \
+             mock.patch.object(emoji_zoom.asyncio, "sleep", mock.AsyncMock()):
+            await emoji_zoom.warm_webhook_cache(mock.Mock(guilds=guilds))
+        self.assertEqual(list(emoji_zoom._webhook_cache), [20])
+
 
 class ZoomMessageTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

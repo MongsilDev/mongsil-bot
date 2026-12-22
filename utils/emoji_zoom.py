@@ -13,6 +13,7 @@ from typing import Optional, Set, Dict
 from pathlib import Path
 from utils.logging_config import get_logger
 from utils import guild_settings
+from utils.errors import DISCORD_ERRORS
 from utils.usage_db import record_zoom, recent_zoom_guilds
 
 logger = get_logger('이모지확대')
@@ -130,7 +131,7 @@ async def _pick_webhook(channel) -> Optional[discord.Webhook]:
         if extra.id != keep.id:
             try:
                 await extra.delete(reason="이모지 확대 중복 웹후크 정리")
-            except discord.HTTPException as e:
+            except DISCORD_ERRORS as e:
                 logger.warning(f"중복 웹훅 삭제 실패 (채널 {channel.id}): {e}")
     if keep.name != WEBHOOK_NAME:
         keep = await keep.edit(name=WEBHOOK_NAME, reason="이모지 확대 웹후크 이름 통일")
@@ -145,13 +146,13 @@ async def remove_guild_webhooks(guild: discord.Guild) -> None:
         return
     try:
         webhooks = [w for w in await guild.webhooks() if _owned(w, guild)]
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"웹훅 목록 조회 실패 (서버 {guild.id}): {e}")
         return
     for webhook in webhooks:
         try:
             await webhook.delete(reason="이모지 확대 끔")
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"웹훅 삭제 실패 (서버 {guild.id}): {e}")
     if webhooks:
         logger.info(f"이모지 확대를 꺼 웹훅 {len(webhooks)}개 삭제: 서버 {guild.id}")
@@ -200,7 +201,7 @@ async def get_or_create_webhook(channel, notify_to: Optional[discord.abc.Message
     except discord.NotFound:
         _webhook_cache.pop(channel_id, None)
         return None
-    except discord.HTTPException as e:
+    except DISCORD_ERRORS as e:
         logger.warning(f"웹훅 준비 실패 (채널 {channel_id}): {e}")
         return None
 
@@ -214,7 +215,7 @@ async def warm_webhook_cache(client: discord.Client) -> None:
             continue
         try:
             hooks = await guild.webhooks()
-        except discord.HTTPException as e:
+        except DISCORD_ERRORS as e:
             logger.warning(f"웹훅 미리 받기 실패 (서버 {guild.id}): {e}")
             continue
         by_channel: Dict[int, list] = {}
