@@ -6,7 +6,7 @@ from typing import Optional, Dict, List, Tuple
 from client import ERClient
 from utils import labs_cut
 from utils.config import config
-from utils.errors import APIError, InvalidUidError, NotFoundError
+from utils.errors import APIError, InvalidUidError, NoRankedStatsError, NotFoundError
 from utils.logging_config import get_logger
 from utils.tier_system import TierSystem
 
@@ -85,7 +85,7 @@ async def fetch_user_stats_solo(
             stats_list = data.get('userStats', [])
             if not stats_list:
                 # uid까지 찾은 유저라 닉네임 문제는 아니다
-                raise NotFoundError("유저 통계 없음", "랭크 게임 기록이 있는 유저만 조회할 수 있습니다.")
+                raise NoRankedStatsError("유저 통계 없음", "랭크 게임 기록이 있는 유저만 조회할 수 있습니다.")
 
             # 랭크 솔로 모드 통계 찾기 (matchingMode=3, matchingTeamMode=3)
             # tier_and_place가 그 시즌의 재구성 순위만 쓰도록 시즌 번호를 붙임

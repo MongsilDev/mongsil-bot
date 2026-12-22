@@ -5,6 +5,7 @@ import discord
 import helpers  # noqa: F401
 
 from commands import rank
+from utils.errors import APIError, NoRankedStatsError
 
 
 class RankCardTest(unittest.IsolatedAsyncioTestCase):
@@ -27,6 +28,39 @@ class RankCardTest(unittest.IsolatedAsyncioTestCase):
                                      board_cuts=mock.Mock(return_value=(9000, 8000)), create_rank_layout=mock.DEFAULT) as made:
                 await rank.build_rank_view(None, 'foo', buttons=False, user_id='1')
             self.assertEqual(made['create_rank_layout'].call_args.args[4], expected)
+
+    async def previous(self, *stats, user_rank=None, season=(41, '정규 시즌 12')):
+        """이번 시즌, 지난 시즌 통계 응답을 차례로 주고 카드와 순위 조회를 돌려줌"""
+        fetch_rank = mock.AsyncMock(return_value=user_rank)
+        with mock.patch.multiple(rank, get_ranked_season=mock.AsyncMock(return_value=(43, '정규 시즌 13')),
+                                 previous_ranked_season=mock.AsyncMock(return_value=season),
+                                 fetch_user_stats_solo=mock.AsyncMock(side_effect=stats),
+                                 fetch_user_rank=fetch_rank, fetch_recent_ranked=mock.AsyncMock(return_value=[])):
+            view = await rank.build_rank_view(mock.Mock(), 'foo', user_id='u1')
+        text = "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay))
+        return view, text, fetch_rank
+
+    async def test_previous_season_when_no_stats(self):
+        view, text, fetch_rank = await self.previous(NoRankedStatsError('x'), {'nickname': 'Foo', 'mmr': 6842, 'seasonId': 41})
+        self.assertIn('정규 시즌 12 메테오라이트 3\n**6,842** RP', text)
+        self.assertIn('이번 시즌 랭크 기록이 없습니다.', text)
+        self.assertEqual(view.uid, 'u1')
+        self.assertEqual([c.args[2] for c in fetch_rank.call_args_list], [43])
+
+    async def test_previous_season_top_tier_uses_server_rank(self):
+        _, text, fetch_rank = await self.previous(
+            NoRankedStatsError('x'), {'nickname': 'Foo', 'mmr': 9100, 'rank': 1500, 'rankSize': 9000, 'seasonId': 41},
+            user_rank={'serverRank': 250, 'rewardServerCode': 10})
+        self.assertIn('정규 시즌 12 이터니티\n**9,100** RP | 아시아1 250위', text)
+        self.assertEqual([c.args[2] for c in fetch_rank.call_args_list], [43, 41])
+
+    async def test_no_previous_record_keeps_notice(self):
+        for second in (NoRankedStatsError('y'), APIError('z')):
+            with self.subTest(second=second), self.assertRaises(NoRankedStatsError) as caught:
+                await self.previous(NoRankedStatsError('x', '안내'), second)
+            self.assertEqual(caught.exception.user_message, '안내')
+        with self.assertRaises(NoRankedStatsError):
+            await self.previous(NoRankedStatsError('x'), season=None)
 
 
 if __name__ == '__main__':

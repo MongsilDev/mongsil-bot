@@ -75,6 +75,11 @@ class NotFoundError(BotError):
     pass
 
 
+class NoRankedStatsError(NotFoundError):
+    """유저는 있는데 그 시즌 랭크 기록이 없는 경우"""
+    pass
+
+
 class InvalidUidError(NotFoundError):
     """uid로 조회가 안 되는 계정. 탈퇴했거나 닉네임을 바꿔 uid가 달라진 경우"""
     pass

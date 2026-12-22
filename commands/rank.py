@@ -10,12 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from client import ERClient
 
 from commands.rating import board_cuts
-from commands.season import get_ranked_season
+from commands.season import get_ranked_season, previous_ranked_season
 from utils.config import config
 from utils.layouts import send_card, CooldownLayoutView
 from commands import account
 from utils import accounts, app_emojis, visual
-from utils.errors import handle_errors, NotFoundError, APIError
+from utils.errors import handle_errors, NoRankedStatsError, NotFoundError, APIError
 from utils.logging_config import get_logger
 from utils.character_names import get_character_name
 from utils.rank_helpers import RANKING_SERVER, fetch_user_rank, fetch_user_stats_solo, rank_server, server_place, tier_and_place
@@ -26,6 +26,7 @@ logger = get_logger('랭크')
 
 
 RECENT_GAMES = 20
+TIER_ICON_URL = "https://cdn.mongsil.dev/mongsilbot/tier2/{icon}.png"
 
 
 def next_goal(tier: str, mmr: int, cuts: Tuple[Optional[int], Optional[int]]) -> Optional[Tuple[str, int, float]]:
@@ -90,7 +91,7 @@ def create_rank_layout(
     icon = TierSystem.get_tier_icon(tier)
 
     view = RankView(client, actual_nickname) if client else ui.LayoutView()
-    icon_url = f"https://cdn.mongsil.dev/mongsilbot/tier2/{icon}.png"
+    icon_url = TIER_ICON_URL.format(icon=icon)
     header_lines = [
         f"## {actual_nickname}",
         f"{tier} **{mmr:,}** RP",
@@ -140,24 +141,48 @@ def create_rank_layout(
         container_items.append(ui.TextDisplay(" | ".join(parts)))
 
     view.add_item(ui.Container(*container_items, accent_colour=visual.tier_colour(icon)))
+    view.add_item(link_row(view, actual_nickname))
+    return view
+
+
+def create_previous_layout(nickname: str, stats: Dict[str, Any], user_rank: Optional[Dict[str, Any]],
+                           season_name: str, client: Optional[ERClient] = None) -> ui.LayoutView:
+    """지난 시즌 티어만 보여 주는 LayoutView를 생성합니다."""
+    actual_nickname = stats.get('nickname') or (user_rank or {}).get('nickname') or nickname
+    tier, place = tier_and_place(stats, user_rank)
+    icon = TierSystem.get_tier_icon(tier)
+    view = RankView(client, actual_nickname) if client else ui.LayoutView()
+    lines = [
+        f"## {actual_nickname}",
+        f"{season_name} {tier}",
+        f"**{int(stats.get('mmr', 0)):,}** RP" + (f" | {place}" if place else ""),
+    ]
+    view.add_item(ui.Container(
+        ui.Section(ui.TextDisplay("\n".join(lines)), accessory=ui.Thumbnail(media=TIER_ICON_URL.format(icon=icon))),
+        ui.TextDisplay("이번 시즌 랭크 기록이 없습니다."),
+        accent_colour=visual.tier_colour(icon)))
+    view.add_item(link_row(view, actual_nickname))
+    return view
+
+
+def link_row(view: ui.LayoutView, nickname: str) -> ui.ActionRow:
     row = ui.ActionRow(
         ui.Button(
             style=discord.ButtonStyle.link,
             label="DAK.GG",
             emoji=EMOJIS['chart'],
-            url=f"https://dak.gg/er/players/{quote(actual_nickname)}"
+            url=f"https://dak.gg/er/players/{quote(nickname)}"
         ),
         ui.Button(
             style=discord.ButtonStyle.link,
             label="Labs 전적",
             emoji=EMOJIS['labs'],
-            url=f"{config.labs_url}/er/search?n={quote(actual_nickname)}"
+            url=f"{config.labs_url}/er/search?n={quote(nickname)}"
         )
     )
-    if client:
+    if isinstance(view, RankView):
         row.add_item(view.playtime_button)
-    view.add_item(row)
-    return view
+    return row
 
 
 class RankView(CooldownLayoutView):
@@ -192,11 +217,17 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
             f"'{nickname}' 유저를 찾을 수 없습니다.\n닉네임을 다시 확인해주세요."
         )
 
-    stats, user_rank, recent = await asyncio.gather(
-        fetch_user_stats_solo(client, user_id, season_id),
-        fetch_user_rank(client, user_id, season_id),
-        fetch_recent_ranked(client, user_id, season_id),
-    )
+    try:
+        stats, user_rank, recent = await asyncio.gather(
+            fetch_user_stats_solo(client, user_id, season_id),
+            fetch_user_rank(client, user_id, season_id),
+            fetch_recent_ranked(client, user_id, season_id),
+        )
+    except NoRankedStatsError:
+        view = await build_previous_view(client, nickname, user_id, season_id, buttons)
+        if not view:
+            raise
+        return view
 
     # 순위 컷은 아시아1 목록만 있어 다른 서버 유저는 컷 목표를 생략
     cuts = (None, None)
@@ -205,6 +236,28 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
         cuts = board_cuts(season_id)
 
     view = create_rank_layout(nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
+    if isinstance(view, RankView):
+        view.uid = user_id
+    return view
+
+
+async def build_previous_view(client: ERClient, nickname: str, user_id: str, season_id: int,
+                              buttons: bool) -> Optional[ui.LayoutView]:
+    """이번 시즌 기록이 없는 유저의 지난 정규 시즌 카드. 지난 시즌도 기록이 없거나 조회에 실패하면 None"""
+    season = await previous_ranked_season(season_id)
+    if not season:
+        return None
+    previous_id, season_name = season
+    try:
+        stats = await fetch_user_stats_solo(client, user_id, previous_id)
+    except (APIError, NotFoundError) as e:
+        logger.warning(f"지난 시즌 통계 없이 안내: {e.message}")
+        return None
+    # 이터니티와 데미갓만 서버 순위로 갈려 그 RP에서만 순위를 받음
+    user_rank = None
+    if int(stats.get('mmr', 0)) >= TierSystem.RANKED_GATE:
+        user_rank = await fetch_user_rank(client, user_id, previous_id)
+    view = create_previous_layout(nickname, stats, user_rank, season_name, client if buttons else None)
     if isinstance(view, RankView):
         view.uid = user_id
     return view

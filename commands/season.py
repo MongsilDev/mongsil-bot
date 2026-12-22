@@ -151,14 +151,20 @@ async def get_ranked_season() -> Optional[Tuple[int, str]]:
     season_name_raw = season_data.get('seasonName', '')
 
     if season_name_raw.startswith('Pre-Season'):
-        for prev_id in range(season_id - 1, SEASON_ZERO_ID, -1):
-            prev = await fetch_season_data(prev_id)
-            if prev and not prev.get('seasonName', '').startswith('Pre-Season'):
-                season_id = prev['seasonID']
-                season_name_raw = prev.get('seasonName', '')
-                break
+        prev = await previous_ranked_season(season_id)
+        if prev:
+            return prev
 
     return season_id, get_season_name(season_id, season_name_raw)
+
+
+async def previous_ranked_season(season_id: int) -> Optional[Tuple[int, str]]:
+    """season_id보다 앞선 가장 가까운 정규 시즌의 ID와 한국어 이름"""
+    for prev_id in range(season_id - 1, SEASON_ZERO_ID, -1):
+        prev = await fetch_season_data(prev_id)
+        if prev and not prev.get('seasonName', '').startswith('Pre-Season'):
+            return prev['seasonID'], get_season_name(prev['seasonID'], prev.get('seasonName', ''))
+    return None
 
 def _parse_season_date(date_str: str) -> Optional[datetime]:
     """시즌 날짜 문자열을 파싱합니다. 시간대가 없으면 KST로 읽습니다."""
