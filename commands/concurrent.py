@@ -1,5 +1,6 @@
 import os
 import pickle
+import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -27,6 +28,9 @@ FAIL_ALERT_THRESHOLD = 5
 
 # 1분 간격 7일
 MAX_POINTS = 10080
+
+# 1분마다 파일 전체를 다시 쓰면 하루 약 380MB라 간격을 둠. 정상 종료 때는 cog_unload가 저장
+SAVE_SECONDS = 600
 
 # 수집 시작 전 구간을 1시간 간격 공개 기록으로 채움
 BACKFILL_URL = 'https://steamcharts.com/app/1049590/chart-data.json'
@@ -225,6 +229,7 @@ class Concurrent(commands.Cog):
     def __init__(self, client: ERClient):
         self.client = client
         self._fail_streak = 0
+        self._saved_at = 0.0
         self.save_concurrent_data.start()
 
     def cog_unload(self):
@@ -286,7 +291,8 @@ class Concurrent(commands.Cog):
                     self._fail_streak = 0
                 concurrent_data.add_data(datetime.now(timezone.utc), count)
 
-                concurrent_data.save_to_file()
+                if time.monotonic() - self._saved_at >= SAVE_SECONDS and concurrent_data.save_to_file():
+                    self._saved_at = time.monotonic()
             else:
                 self._fail_streak += 1
                 if self._fail_streak == FAIL_ALERT_THRESHOLD:
