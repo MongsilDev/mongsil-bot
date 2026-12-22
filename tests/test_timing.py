@@ -117,7 +117,7 @@ class RecordTest(unittest.TestCase):
 
 
 def blocking_handler():
-    time.sleep(1.4)
+    time.sleep(2.2)
 
 
 class LoopWatchTest(unittest.IsolatedAsyncioTestCase):
