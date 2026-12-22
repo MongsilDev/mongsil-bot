@@ -4,12 +4,8 @@
 import asyncio
 
 import discord
-import json
-import os
 import re
-import time
 from typing import Optional, Set, Dict
-from pathlib import Path
 from utils.logging_config import get_logger
 from utils import guild_settings
 from utils.errors import DISCORD_ERRORS
@@ -17,19 +13,8 @@ from utils.usage_db import record_zoom, recent_zoom_guilds
 
 logger = get_logger('이모지확대')
 
-# 설정 파일 경로
-SETTINGS_PATH = Path('./data/settings.json')
-
 # 채널 ID별 웹훅 캐시. 지워진 웹훅은 전송 때 NotFound로 걸러 다시 만든다
 _webhook_cache: Dict[int, discord.Webhook] = {}
-
-# 설정 캐시
-_disabled_servers_cache: Optional[Set[int]] = None
-
-# 설정 파일을 읽지 못한 동안 저장하면 다른 서버 설정이 지워지므로 저장과 확대를 멈춤
-_load_failed = False
-_load_retry_at = 0.0
-LOAD_RETRY_SECONDS = 60
 
 # 웹훅 권한 오류 알림 캐시 (서버별로 한 번만 알림)
 _webhook_permission_notified: Set[int] = set()
@@ -42,61 +27,12 @@ AVATAR_SIZE = 1024
 
 CUSTOM_EMOJI_PATTERN = re.compile(r'<a?:[A-Za-z0-9_]+:[0-9]{13,20}>')
 
-def load_disabled_servers() -> Set[int]:
-    """이모지 확대 기능이 비활성화된 서버 목록을 로드합니다. 읽지 못하면 빈 목록을 주고 저장을 막습니다."""
-    global _disabled_servers_cache, _load_failed, _load_retry_at
-
-    if _disabled_servers_cache is not None:
-        return _disabled_servers_cache
-    if _load_failed and time.monotonic() < _load_retry_at:
-        return set()
-
-    try:
-        data = json.loads(SETTINGS_PATH.read_text(encoding='utf-8')) if SETTINGS_PATH.exists() else []
-        if not isinstance(data, list) or not all(type(i) is int for i in data):
-            raise ValueError("서버 ID 목록이 아닙니다")
-    except (OSError, ValueError) as e:
-        # ERROR는 Sentry를 거쳐 운영 채널에 올라가므로 처음 한 번만 남김
-        if not _load_failed:
-            logger.error(f"이모지 확대 설정 파일을 읽지 못해 확대와 설정 저장을 멈춥니다 ({SETTINGS_PATH}): {type(e).__name__}: {e}")
-        _load_failed = True
-        _load_retry_at = time.monotonic() + LOAD_RETRY_SECONDS
-        return set()
-
-    if _load_failed:
-        logger.info("이모지 확대 설정 파일을 다시 읽음")
-    _load_failed = False
-    _disabled_servers_cache = set(data)
-    return _disabled_servers_cache
-
-def save_disabled_servers(disabled_servers: Set[int]) -> bool:
-    """비활성화된 서버 목록을 저장합니다. 파손 방지를 위해 임시 파일 후 원자적 교체."""
-    global _disabled_servers_cache
-    if _load_failed:
-        logger.warning("이모지 확대 설정 파일을 읽지 못한 상태라 저장하지 않음")
-        return False
-    try:
-        temp_path = SETTINGS_PATH.with_suffix('.json.tmp')
-        with temp_path.open('w', encoding='utf-8') as file:
-            json.dump(list(disabled_servers), file, ensure_ascii=False, indent=2)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temp_path, SETTINGS_PATH)
-        _disabled_servers_cache = disabled_servers.copy()
-        return True
-    except Exception as e:
-        logger.error(f"설정 파일 저장 실패: {e}")
-        return False
-
 async def disable_emoji_zoom_and_notify(guild_id: int, channel: discord.abc.Messageable) -> None:
     """이모지 확대 기능을 비활성화하고 알림을 보냅니다."""
     # 비활성화는 항상 수행한다. 알림 캐시로 비활성화까지 건너뛰면
     # 저장 실패 후 같은 서버에서 Forbidden을 무한 반복한다.
-    disabled_servers = set(load_disabled_servers())
-    if guild_id not in disabled_servers:
-        disabled_servers.add(guild_id)
-        if save_disabled_servers(disabled_servers):
-            guild_settings.log(guild_id, "이모지 확대: 끔, 웹후크 관리 권한 없음", source='bot')
+    if guild_settings.get(guild_id, 'zoom_on') and guild_settings.put(guild_id, 'zoom_on', False):
+        guild_settings.log(guild_id, "이모지 확대: 끔, 웹후크 관리 권한 없음", source='bot')
 
     # 알림은 서버당 한 번만
     if guild_id in _webhook_permission_notified:
@@ -204,10 +140,9 @@ async def get_or_create_webhook(channel, notify_to: Optional[discord.abc.Message
 async def warm_webhook_cache(client: discord.Client) -> None:
     """최근 확대가 쓰인 서버의 웹훅을 미리 받아 재시작 뒤 첫 확대가 느려지지 않게 합니다."""
     recent = recent_zoom_guilds(days=30)
-    disabled = load_disabled_servers()
     count = 0
     for guild in client.guilds:
-        if guild.id not in recent or guild.id in disabled or not guild.me.guild_permissions.manage_webhooks:
+        if guild.id not in recent or not guild_settings.get(guild.id, 'zoom_on') or not guild.me.guild_permissions.manage_webhooks:
             continue
         try:
             hooks = await guild.webhooks()
@@ -248,7 +183,7 @@ async def process_emoji_zoom(message: discord.Message) -> None:
         return
 
     guild_id = message.guild.id
-    if guild_id in load_disabled_servers() or _load_failed or not guild_settings.zoom_allowed(guild_id, hook_channel.id):
+    if not guild_settings.get(guild_id, 'zoom_on') or not guild_settings.zoom_allowed(guild_id, hook_channel.id):
         return
 
     # 확대본에는 이모지만 담기므로 첨부, 스티커, 답장, 전달, 투표가 있으면 원본을 그대로 둠

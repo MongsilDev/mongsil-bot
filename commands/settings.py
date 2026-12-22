@@ -12,7 +12,7 @@ from utils.config import config
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, sent_message
 from utils.errors import handle_errors
 from utils.logging_config import get_logger
-from utils.emoji_zoom import load_disabled_servers, save_disabled_servers, schedule_webhook_removal
+from utils.emoji_zoom import schedule_webhook_removal
 from utils.emojis import EMOJIS
 from commands.alerts import channel_ok, hour_label
 from commands.members import WELCOME_DEFAULT, WELCOME_MAX
@@ -51,7 +51,7 @@ class SettingsView(CooldownLayoutView):
     def build_layout(self):
         self.clear_items()
         gid = self.guild_id
-        is_enabled = gid not in load_disabled_servers()
+        is_enabled = guild_settings.get(gid, 'zoom_on')
 
         container = ui.Container(ui.TextDisplay("### 서버 설정"), accent_colour=visual.colour('info'))
         zooms = usage_db.zoom_count(gid)
@@ -139,18 +139,12 @@ class SettingsView(CooldownLayoutView):
         return False
 
     async def toggle_zoom(self, interaction: Interaction):
-        # 캐시 원본을 직접 바꾸면 저장 실패 시 메모리만 바뀐 채 남는다
-        disabled_servers = set(load_disabled_servers())
-        current_enabled = self.guild_id not in disabled_servers
-        if current_enabled:
-            disabled_servers.add(self.guild_id)
-        else:
-            if not interaction.guild.me.guild_permissions.manage_webhooks:
-                await self.refuse(interaction, "몽실봇에 웹후크 관리 권한이 없어 이모지 확대를 켤 수 없습니다.\n"
-                                               "몽실봇 역할에 웹후크 관리 권한을 준 뒤 다시 시도해주세요.")
-                return None
-            disabled_servers.discard(self.guild_id)
-        if not save_disabled_servers(disabled_servers):
+        current_enabled = guild_settings.get(self.guild_id, 'zoom_on')
+        if not current_enabled and not interaction.guild.me.guild_permissions.manage_webhooks:
+            await self.refuse(interaction, "몽실봇에 웹후크 관리 권한이 없어 이모지 확대를 켤 수 없습니다.\n"
+                                           "몽실봇 역할에 웹후크 관리 권한을 준 뒤 다시 시도해주세요.")
+            return None
+        if not guild_settings.put(self.guild_id, 'zoom_on', not current_enabled):
             await self.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
             return None
         if current_enabled:

@@ -220,8 +220,7 @@ class SettingsViewTest(unittest.IsolatedAsyncioTestCase):
             guild_settings.put(GUILD, key, 100 + n)
         db.execute("INSERT INTO command_log (ts, guild_id, user_id, command, status) VALUES (?, ?, 1, '랭크', 'ok')",
                    (int(time.time()), GUILD))
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            view = settings.SettingsView(GUILD, 100)
+        view = settings.SettingsView(GUILD, 100)
         self.assertLessEqual(view.total_children_count, 40)
         texts = helpers.text_of(view)
         self.assertIn('**새소식** <#100>', texts)
@@ -240,8 +239,7 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         self.hidden.perms = discord.Permissions.none()
         self.channels = {300: helpers.FakeChannel(300, self.guild), 301: self.hidden}
         self.guild.get_channel = self.channels.get
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            self.view = settings.SettingsView(GUILD, 300)
+        self.view = settings.SettingsView(GUILD, 300)
 
     def interaction(self, manage=True):
         return SimpleNamespace(guild=self.guild, user=SimpleNamespace(id=7, display_name='관리자'),
@@ -266,8 +264,7 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         guild_settings.put(GUILD, 'command_mode', 'only')
         guild_settings.put(GUILD, 'command_channels', [301])
         interaction = self.interaction()
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            await self.modal(channels=[300], hour='21', days='3').on_submit(interaction)
+        await self.modal(channels=[300], hour='21', days='3').on_submit(interaction)
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300, 301])
         self.assertEqual(guild_settings.get(GUILD, 'cut_hour'), 21)
         self.assertEqual(guild_settings.get(GUILD, 'invite_days'), 3)
@@ -278,8 +275,7 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
     async def test_empty_means_all_and_unchanged_not_logged(self):
         guild_settings.put(GUILD, 'command_mode', 'only')
         guild_settings.put(GUILD, 'command_channels', [300])
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            await self.modal().on_submit(self.interaction())
+        await self.modal().on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'command_mode'), 'all')
         self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['명령어 채널: 모든 채널'])
 
@@ -296,23 +292,20 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
     async def test_unchanged_invite_days_allowed_without_bot_permission(self):
         guild_settings.put(GUILD, 'invite_days', 7)
         self.guild.me.guild_permissions = discord.Permissions.none()
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            await self.modal(hour='21', days='7').on_submit(self.interaction())
+        await self.modal(hour='21', days='7').on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'cut_hour'), 21)
 
     async def test_all_mode_keeps_dashboard_list(self):
         guild_settings.put(GUILD, 'command_mode', 'all')
         guild_settings.put(GUILD, 'command_channels', [300])
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            await self.modal(hour='21').on_submit(self.interaction())
+        await self.modal(hour='21').on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300])
         self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['매일 이터컷 시각: 오후 9시'])
 
     async def test_all_mode_hidden_list_not_merged(self):
         guild_settings.put(GUILD, 'command_mode', 'all')
         guild_settings.put(GUILD, 'command_channels', [301])
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            await self.modal(channels=[300]).on_submit(self.interaction())
+        await self.modal(channels=[300]).on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300])
 
     async def test_channels_past_25_kept(self):
@@ -325,8 +318,7 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         modal.channels._values = [SimpleNamespace(id=c, name=f'채널{c}') for c in many[:25]]
         modal.cut_hour._values = ['9']
         modal.invite_days._value = '0'
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            await modal.on_submit(self.interaction())
+        await modal.on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), many)
 
 

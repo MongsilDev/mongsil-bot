@@ -16,7 +16,7 @@ from utils.config import config
 from utils.errors import handle_errors
 from utils.layouts import mark_shown
 from utils.emojis import EMOJIS, PING_EMOJIS
-from utils import usage_db, visual
+from utils import guild_settings, usage_db, visual
 
 KST = ZoneInfo('Asia/Seoul')
 SERVICE_START = datetime(2023, 6, 15, tzinfo=KST)
@@ -81,7 +81,6 @@ def registered_count() -> int:
 
 def guild_block(guild: discord.Guild) -> Optional[ui.Item]:
     from commands.settings import guild_usage
-    from utils.emoji_zoom import load_disabled_servers
 
     lines = ["### 이 서버", f"멤버 **{guild.member_count or 0:,}**명"]
     joined = guild.me.joined_at if guild.me else None
@@ -92,7 +91,7 @@ def guild_block(guild: discord.Guild) -> Optional[ui.Item]:
     if usage:
         top = ", ".join(f"/{name}" for name, _ in usage[:3])
         lines.append(f"최근 30일 명령어 **{sum(n for _, n in usage):,}**회 | {top}")
-    zoom = "꺼짐" if guild.id in load_disabled_servers() else "켜짐"
+    zoom = "켜짐" if guild_settings.get(guild.id, 'zoom_on') else "꺼짐"
     zooms = usage_db.zoom_count(guild.id)
     lines.append(f"이모지 확대 {zoom}" + (f" | 최근 30일 **{zooms:,}**회" if zooms else ""))
     return ui.TextDisplay("\n".join(lines))

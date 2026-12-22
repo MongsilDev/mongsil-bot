@@ -178,8 +178,7 @@ class MembersModalTest(unittest.IsolatedAsyncioTestCase):
         self.hidden.perms = discord.Permissions.none()
         self.channels = {300: helpers.FakeChannel(300, self.guild), 301: self.hidden}
         self.guild.get_channel = self.channels.get
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            self.view = settings.SettingsView(GUILD, 300)
+        self.view = settings.SettingsView(GUILD, 300)
         patcher = mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -25,7 +25,7 @@ from commands.members import WELCOME_DEFAULT, WELCOME_MAX
 from utils import accounts, guild_settings, join_roles
 from utils.config import config
 from utils.errors import BotError
-from utils.emoji_zoom import load_disabled_servers, save_disabled_servers, schedule_webhook_removal
+from utils.emoji_zoom import schedule_webhook_removal
 from utils.logging_config import get_logger
 from utils.usage_db import db
 from web import previews
@@ -642,7 +642,6 @@ async def servers(request: web.Request):
         "SELECT guild_id, COUNT(*) FROM command_log WHERE ts >= ? GROUP BY guild_id", (since,)).fetchall())
     zooms = dict(db.execute(
         "SELECT guild_id, COUNT(*) FROM zoom_log WHERE ts >= ? GROUP BY guild_id", (since,)).fetchall())
-    disabled = load_disabled_servers()
     joined, others = [], []
     for g in sorted(guilds, key=lambda g: g['name'].lower()):
         gid = int(g['id'])
@@ -650,7 +649,7 @@ async def servers(request: web.Request):
         guild = client.get_guild(gid)
         if guild:
             item.update(members=guild.member_count, usage=usage.get(gid, 0), zooms=zooms.get(gid, 0),
-                        zoom_on=gid not in disabled,
+                        zoom_on=guild_settings.get(gid, 'zoom_on'),
                         alerts=sum(1 for key in guild_settings.ALERT_NAMES if guild_settings.get(gid, key)))
             joined.append(item)
         else:
@@ -875,7 +874,7 @@ async def server_detail(request: web.Request):
                'joined_at': guild.me.joined_at.astimezone(KST) if guild.me and guild.me.joined_at else None},
         info=info,
         permissions=permissions,
-        zoom_enabled=guild.id not in load_disabled_servers(),
+        zoom_enabled=guild_settings.get(guild.id, 'zoom_on'),
         can_webhook=perms.manage_webhooks,
         usage=usage,
         by_command=tally(r['command'] for r in usage['rows']),
@@ -913,19 +912,13 @@ async def toggle_zoom(request: web.Request):
     await verify_manager(request, guild)
     enable = bool(body.get('enabled'))
 
-    disabled = set(load_disabled_servers())
-    if enable:
-        if not guild.me.guild_permissions.manage_webhooks:
-            return web.json_response(
-                {'enabled': False,
-                 'error': "몽실봇에 웹후크 관리 권한이 없어 켤 수 없습니다. 몽실봇 역할에 웹후크 관리 권한을 준 뒤 다시 시도해주세요."},
-                status=409,
-            )
-        disabled.discard(guild.id)
-    else:
-        disabled.add(guild.id)
-
-    if not save_disabled_servers(disabled):
+    if enable and not guild.me.guild_permissions.manage_webhooks:
+        return web.json_response(
+            {'enabled': False,
+             'error': "몽실봇에 웹후크 관리 권한이 없어 켤 수 없습니다. 몽실봇 역할에 웹후크 관리 권한을 준 뒤 다시 시도해주세요."},
+            status=409,
+        )
+    if not guild_settings.put(guild.id, 'zoom_on', enable):
         return web.json_response({'enabled': not enable, 'error': "저장하지 못했습니다. 잠시 후 다시 시도해주세요."}, status=500)
     if not enable:
         schedule_webhook_removal(guild)

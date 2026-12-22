@@ -241,11 +241,10 @@ class SettingsCardTest(unittest.IsolatedAsyncioTestCase):
         clear()
 
     async def test_card(self):
-        with mock.patch.object(settings, 'load_disabled_servers', return_value=set()):
-            view = settings.SettingsView(GUILD, 100)
-            self.assertIn('**입장 역할** 꺼짐', helpers.text_of(view))
-            guild_settings.put(GUILD, 'join_roles', [12, 10])
-            view = settings.SettingsView(GUILD, 100)
+        view = settings.SettingsView(GUILD, 100)
+        self.assertIn('**입장 역할** 꺼짐', helpers.text_of(view))
+        guild_settings.put(GUILD, 'join_roles', [12, 10])
+        view = settings.SettingsView(GUILD, 100)
         self.assertIn('**입장 역할** <@&12>, <@&10>', helpers.text_of(view))
         select = next(c for c in view.walk_children() if isinstance(c, discord.ui.RoleSelect))
         self.assertEqual([v.id for v in select.default_values], [12, 10])

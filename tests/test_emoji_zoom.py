@@ -1,6 +1,6 @@
-import json
 import os
 import pickle
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,8 +10,9 @@ import helpers  # noqa: F401
 
 import discord
 
-from commands import concurrent
-from utils import emoji_zoom
+from commands import concurrent, settings
+from utils import emoji_zoom, guild_settings
+from web import server
 
 
 class WebhookForbiddenNotifyTest(unittest.IsolatedAsyncioTestCase):
@@ -29,10 +30,11 @@ class WebhookForbiddenNotifyTest(unittest.IsolatedAsyncioTestCase):
         thread = mock.Mock(spec=discord.Thread)
         thread.send = mock.AsyncMock()
 
-        with mock.patch.object(emoji_zoom, "load_disabled_servers", return_value=set()), \
-             mock.patch.object(emoji_zoom, "save_disabled_servers", return_value=True), \
-             mock.patch.object(emoji_zoom.guild_settings, "log"):
+        guild_settings.put(1, 'zoom_on', True)
+        for _ in range(2):
             result = await emoji_zoom.get_or_create_webhook(forum, thread)
+        self.assertFalse(guild_settings.get(1, 'zoom_on'))
+        self.assertEqual([r['text'] for r in guild_settings.history(1, 2)].count("이모지 확대: 끔, 웹후크 관리 권한 없음"), 1)
 
         self.assertIsNone(result)
         thread.send.assert_awaited_once()
@@ -40,26 +42,28 @@ class WebhookForbiddenNotifyTest(unittest.IsolatedAsyncioTestCase):
     async def test_warmup_continues_after_network_error(self):
         hook = mock.Mock(channel_id=20, type=discord.WebhookType.incoming)
         hook.name, hook.user.id = emoji_zoom.WEBHOOK_NAME, 5
-        guilds = [mock.Mock(id=n) for n in (1, 2)]
+        guilds = [mock.Mock(id=n) for n in (1, 2, 3)]
+        guild_settings.put(1, 'zoom_on', True)
+        guild_settings.put(3, 'zoom_on', False)
+        guilds[2].webhooks = mock.AsyncMock(return_value=[mock.Mock(channel_id=30)])
         for guild in guilds:
             guild.me.id = 5
         guilds[0].webhooks = mock.AsyncMock(side_effect=OSError("끊김"))
         guilds[1].webhooks = mock.AsyncMock(return_value=[hook])
-        with mock.patch.object(emoji_zoom, "recent_zoom_guilds", return_value={1, 2}), \
-             mock.patch.object(emoji_zoom, "load_disabled_servers", return_value=set()), \
+        with mock.patch.object(emoji_zoom, "recent_zoom_guilds", return_value={1, 2, 3}), \
              mock.patch.object(emoji_zoom.asyncio, "sleep", mock.AsyncMock()):
             await emoji_zoom.warm_webhook_cache(mock.Mock(guilds=guilds))
         self.assertEqual(list(emoji_zoom._webhook_cache), [20])
+        guilds[2].webhooks.assert_not_awaited()
 
 
 class ZoomMessageTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        guild_settings.put(1, 'zoom_on', True)
         self.calls = []
         self.hook = mock.Mock()
         self.hook.send = mock.AsyncMock(side_effect=lambda **kw: self.calls.append('send'))
         for target, name, value in (
-            (emoji_zoom, 'load_disabled_servers', mock.Mock(return_value=set())),
-            (emoji_zoom, '_load_failed', False),
             (emoji_zoom, 'get_or_create_webhook', mock.AsyncMock(return_value=self.hook)),
             (emoji_zoom, 'record_zoom', mock.Mock()),
             (emoji_zoom.guild_settings, 'zoom_allowed', mock.Mock(return_value=True)),
@@ -113,45 +117,70 @@ class ZoomMessageTest(unittest.IsolatedAsyncioTestCase):
                 message.delete.assert_not_awaited()
         emoji_zoom.record_zoom.assert_not_called()
 
-    async def test_stops_while_settings_unreadable(self):
-        with mock.patch.object(emoji_zoom, '_load_failed', True):
-            await emoji_zoom.process_emoji_zoom(self.message())
+    async def test_does_nothing_when_turned_off(self):
+        guild_settings.put(1, 'zoom_on', False)
+        await emoji_zoom.process_emoji_zoom(self.message())
         self.assertEqual(self.calls, [])
 
 
-class SettingsFileTest(unittest.TestCase):
+class ZoomSwitchTest(unittest.IsolatedAsyncioTestCase):
+    """이모지 확대 켜고 끄기. 저장에 실패하면 화면과 메모리 모두 그대로 둠"""
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / 'settings.json'
-        for name, value in (('SETTINGS_PATH', self.path), ('_disabled_servers_cache', None),
-                            ('_load_failed', False), ('_load_retry_at', 0.0)):
-            patcher = mock.patch.object(emoji_zoom, name, value)
+        guild_settings.db.execute("DELETE FROM guild_settings")
+        guild_settings._cache.clear()
+        self.guild = mock.Mock(id=1)
+        self.guild.name = '서버'
+        self.guild.me.guild_permissions.manage_webhooks = True
+        for target in (settings, server):
+            patcher = mock.patch.object(target, 'schedule_webhook_removal')
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_unreadable_file_blocks_save_and_recovers(self):
-        for broken in ('[1, 2, 3', '', '{"1": true}', '["1"]'):
-            with self.subTest(broken=broken):
-                emoji_zoom._disabled_servers_cache = None
-                self.path.write_text(broken)
-                with self.assertLogs(emoji_zoom.logger, 'ERROR') as logs:
-                    self.assertEqual(emoji_zoom.load_disabled_servers(), set())
-                    emoji_zoom._load_retry_at = 0
-                    emoji_zoom.load_disabled_servers()
-                self.assertEqual(len(logs.records), 1)
-                self.assertFalse(emoji_zoom.save_disabled_servers({9}))
-                self.assertEqual(self.path.read_text(), broken)
+    def broken_db(self):
+        return mock.patch.object(guild_settings, 'db', mock.Mock(execute=mock.Mock(side_effect=sqlite3.OperationalError('잠김'))))
 
-                self.path.write_text('[1, 2, 3]')
-                emoji_zoom._load_retry_at = 0
-                self.assertEqual(emoji_zoom.load_disabled_servers(), {1, 2, 3})
-                self.assertTrue(emoji_zoom.save_disabled_servers({1, 2, 3, 9}))
-                self.assertEqual(set(json.loads(self.path.read_text())), {1, 2, 3, 9})
+    def stored(self):
+        return [tuple(r) for r in guild_settings.db.execute("SELECT guild_id, value FROM guild_settings WHERE key = 'zoom_on'")]
 
-    def test_missing_file_is_empty_list(self):
-        self.assertEqual(emoji_zoom.load_disabled_servers(), set())
-        self.assertTrue(emoji_zoom.save_disabled_servers({5}))
+    async def command(self):
+        view = settings.SettingsView(1)
+        interaction = mock.Mock(guild=self.guild)
+        with mock.patch.object(view, 'refuse', mock.AsyncMock()):
+            return await view.toggle_zoom(interaction)
+
+    async def web(self, enabled):
+        request = mock.MagicMock(json=mock.AsyncMock(return_value={'enabled': enabled}))
+        with mock.patch.object(server, 'managed_guild', mock.AsyncMock(return_value=self.guild)), \
+             mock.patch.object(server, 'verify_manager', mock.AsyncMock()), \
+             mock.patch.object(server, 'check_csrf'), mock.patch.object(server, 'record_change', return_value={}):
+            return (await server.toggle_zoom(request)).status
+
+    async def test_command_and_dashboard_share_one_switch(self):
+        self.assertEqual(await self.command(), "이모지 확대: 끔")
+        self.assertEqual(self.stored(), [(1, 'false')])
+        settings.schedule_webhook_removal.assert_called_once()
+        self.assertEqual(await self.web(True), 200)
+        self.assertEqual(self.stored(), [])
+        self.assertEqual(await self.web(False), 200)
+        self.assertEqual(self.stored(), [(1, 'false')])
+        server.schedule_webhook_removal.assert_called_once()
+        self.assertEqual(await self.command(), "이모지 확대: 켬")
+        settings.schedule_webhook_removal.assert_called_once()
+
+    async def test_cannot_turn_on_without_permission(self):
+        guild_settings.put(1, 'zoom_on', False)
+        self.guild.me.guild_permissions.manage_webhooks = False
+        self.assertIsNone(await self.command())
+        self.assertEqual(await self.web(True), 409)
+        self.assertEqual(self.stored(), [(1, 'false')])
+
+    async def test_failed_save_changes_nothing(self):
+        with self.broken_db():
+            self.assertIsNone(await self.command())
+            self.assertEqual(await self.web(False), 500)
+        self.assertTrue(guild_settings.get(1, 'zoom_on'))
+        settings.schedule_webhook_removal.assert_not_called()
+        server.schedule_webhook_removal.assert_not_called()
 
 
 class ConcurrentFileTest(unittest.TestCase):
