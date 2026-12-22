@@ -72,6 +72,7 @@ class ChangeTextTest(unittest.TestCase):
                             ("명령어: #공지, #공지 2 외 1개만", "명령어: #공지, #공지 2 외 1개만"),
                             ("명령어: #공지, #비밀 제외", "명령어: 볼 수 없는 채널"),
                             ("새 패치 알림: #지운 채널", "새 패치 알림: 볼 수 없는 채널"),
+                            ("입장 역할: C#, #1팀", "입장 역할: C#, #1팀"),
                             ("환영 문구 변경", "환영 문구 변경")):
             self.assertEqual(server.change_text(text, guild, viewer), shown)
             self.assertEqual(server.change_text(text, guild, None), text)

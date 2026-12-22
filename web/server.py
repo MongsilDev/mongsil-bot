@@ -554,7 +554,8 @@ async def callback(request: web.Request):
     async with http.post(f"{API}/oauth2/token", data=data, auth=auth) as r:
         if r.status == 429:
             wait = r.headers.get('Retry-After', '')
-            _callback_paused_until = now + (min(float(wait), 3600) if re.fullmatch(r'\d{1,6}(\.\d+)?', wait) else CALLBACK_GAP)
+            delay = min(float(wait), 3600) if re.fullmatch(r'\d{1,6}(\.\d+)?', wait) else CALLBACK_GAP
+            _callback_paused_until = max(_callback_paused_until, time.monotonic() + delay)
         if r.status != 200:
             logger.warning(f"OAuth 토큰 교환 실패: {r.status} {await r.text()}")
             return error_page(request, 400, "로그인하지 못했습니다", "처음 화면에서 다시 로그인해주세요.")
@@ -791,7 +792,8 @@ def visible(name) -> str:
 
 def change_text(text: str, guild: discord.Guild, viewer: discord.Member | None) -> str:
     """viewer가 볼 수 없거나 지금 없는 채널 이름이 섞인 기록은 이름을 뺌. viewer가 None이면 소유자"""
-    if viewer is None or '#' not in text:
+    # 입장 역할 기록의 #은 역할 이름에 든 글자
+    if viewer is None or '#' not in text or text.startswith('입장 역할: '):
         return text
     seen = '|'.join(re.escape(c.name) for c in guild.channels if c.permissions_for(viewer).view_channel) or '(?!)'
     rest = re.sub(rf"#(?:{seen})(?=, #| 외 \d+개|만$| 제외$|$)", '', text)

@@ -174,6 +174,11 @@ class OnMessageTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE)
             many.reply.assert_awaited_once()
             self.assertEqual(text_of(many.reply.call_args.kwargs['view']), t.RELAY_LIMIT)
+            other = csv_message(self.ch)
+            other.author.id = 43
+            await self.cog.on_message(other)
+            other.reply.assert_awaited_once()
+            self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE)
             clock.monotonic.return_value += 60
             await self.cog.on_message(csv_message(self.ch))
             self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE + 1)

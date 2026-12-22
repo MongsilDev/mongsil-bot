@@ -237,19 +237,21 @@ async def relay(channel_id: int, actor: int, actor_name: str, file_name: str, da
 
 
 _relay_count: Counter = Counter()
+_relay_told: set = set()
 _relay_minute = 0
 
 
-def relay_over(channel_id: int, actor: int) -> int:
-    """이번 1분에 사람이나 채널의 한도를 넘긴 파일 수. 0이면 보냄"""
+def relay_over(channel_id: int, actor: int) -> bool:
+    """이번 1분에 사람이나 채널의 한도를 넘겼는지"""
     global _relay_minute
     minute = int(time.monotonic() // 60)
     if minute != _relay_minute:
         _relay_minute = minute
         _relay_count.clear()
+        _relay_told.clear()
     keys = (('user', actor), ('channel', channel_id))
     _relay_count.update(keys)
-    return max(0, max(_relay_count[k] for k in keys) - RELAY_PER_MINUTE)
+    return any(_relay_count[k] > RELAY_PER_MINUTE for k in keys)
 
 
 _mine: Dict[int, Tuple[float, list]] = {}
@@ -1333,9 +1335,10 @@ class Tournament(commands.Cog):
     async def relay_one(self, message: discord.Message, a: discord.Attachment,
                         data: Optional[bytes]) -> Optional[dict]:
         """첨부 하나를 Labs로 보내고 relay 응답을 돌려줌. 반영되지 않았으면 이유를 답장"""
-        over = relay_over(message.channel.id, message.author.id)
-        if over:
-            if over == 1:
+        if relay_over(message.channel.id, message.author.id):
+            told = (message.channel.id, message.author.id)
+            if told not in _relay_told:
+                _relay_told.add(told)
                 await reply_to(message, create_error_layout(RELAY_LIMIT))
             return None
         if data is None:

@@ -36,6 +36,7 @@ def reset() -> None:
     t._relaying.clear()
     t._last_refresh.clear()
     t._relay_count.clear()
+    t._relay_told.clear()
     # 테스트마다 이벤트 루프가 달라 잠금도 새로 만듦
     t.links_lock = t.asyncio.Lock()
 
