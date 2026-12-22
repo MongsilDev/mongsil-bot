@@ -72,7 +72,7 @@ async def _build(client) -> bool:
         view = create_rating_layout(data, season_name, season_id, top=top)
         # 점수판도 /이터컷 카드와 같은 휴면 반영 컷
         for key, t in zip(('eternity', 'demigod'), tier_cuts(data)):
-            live[key], live[f'{key}_est'] = t[6], bool(t[5] and t[5][2])
+            live[key], live[f'{key}_est'] = t[5], bool(t[4] and t[4][2])
         return {'input': '', 'html': render_view(view)}
 
     async def playtime():

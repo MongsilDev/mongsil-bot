@@ -22,18 +22,11 @@ from utils.tier_system import TierSystem
 
 logger = get_logger('레이팅')
 
-async def fetch_rating_info(client: ERClient, season_id: int) -> Tuple[Optional[Dict], Optional[Dict]]:
-    """labs가 정각에 받은 순위표의 300등과 1000등. 순위표가 그 순위까지 차지 않았으면 labs가 GATE를 씀"""
-    data = labs_cut.cut(season_id)
-    if not data:
-        return None, None
-    boards = [(data.get('tiers') or {}).get(key, {}).get('board') for key in ('eternity', 'demigod')]
-    return tuple({'mmr': b} if b else None for b in boards)
-
-
-def cut_rp(user: Optional[Dict]) -> Optional[int]:
-    """순위 컷 RP. 시즌 초 순위권 점수가 RANKED_GATE보다 낮으면 GATE가 실제 컷"""
-    return max(int(user.get('mmr', 0)), TierSystem.RANKED_GATE) if user else None
+def board_cuts(season_id: int) -> Tuple[Optional[int], ...]:
+    """labs가 정각에 받은 순위표의 300등과 1000등 RP. 시즌 초 순위권 점수가 RANKED_GATE보다 낮으면 GATE가 실제 컷"""
+    tiers = (labs_cut.cut(season_id) or {}).get('tiers') or {}
+    boards = (tiers.get(key, {}).get('board') for key in ('eternity', 'demigod'))
+    return tuple(max(int(b), TierSystem.RANKED_GATE) if b else None for b in boards)
 
 
 def _day_ago(history, index: int) -> Optional[int]:
@@ -44,14 +37,13 @@ def _day_ago(history, index: int) -> Optional[int]:
 
 
 def tier_cuts(data: Optional[dict]) -> List[tuple]:
-    """labs cut.json의 티어마다 (이름, 아이콘, 순위, 순위표 컷, 기록 열, 휴면 강등 컷 결과, 표시 컷, 종료 예상)"""
+    """labs cut.json의 티어마다 이름, 아이콘, 순위, 기록 열, 휴면 강등 컷 결과, 표시 컷, 날마다 예상"""
     tiers = []
     for key, tier, icon, place, official in (('eternity', '이터니티', '10', 300, 1), ('demigod', '데미갓', '9', 1000, 2)):
         t = ((data or {}).get('tiers') or {}).get(key) or {}
         found = (t['cut'], t['dropped'], t.get('estimated')) if t.get('dropped') is not None else None
-        outlook = {'future': [(datetime.fromtimestamp(f[0], timezone.utc), f[1], f[2], f[3]) for f in t['forecast']]} \
-            if t.get('forecast') else None
-        tiers.append((tier, icon, t.get('place', place), t.get('board'), official, found, t.get('cut'), outlook))
+        future = [(datetime.fromtimestamp(f[0], timezone.utc), f[1], f[2], f[3]) for f in t.get('forecast') or []]
+        tiers.append((tier, icon, t.get('place', place), official, found, t.get('cut'), future))
     return tiers
 
 
@@ -68,7 +60,7 @@ def create_rating_layout(data: dict, season_name: str, season_id: Optional[int] 
     now = datetime.now(timezone.utc)
     season_end = season_end_of(data)
     tiers = tier_cuts(data)
-    view = RatingView(client, season_id, ranked, *(t[6] for t in tiers)) if client and season_id else ui.LayoutView()
+    view = RatingView(client, season_id, ranked, *(t[5] for t in tiers)) if client and season_id else ui.LayoutView()
 
     race = labs_cut.race(season_id)
 
@@ -86,7 +78,7 @@ def create_rating_layout(data: dict, season_name: str, season_id: Optional[int] 
             lines.append(f"`{i}` **{discord.utils.escape_markdown(r['nickname'])}** {r['rp']:,} RP{tail}")
         return "\n".join(lines)
 
-    def block(tier, icon, place, rp, official, found, start, outlook) -> str:
+    def block(tier, icon, place, official, found, start, _) -> str:
         head = f"{app_emojis.tier(icon)} {tier} {place:,}위".strip()
         if not start:
             return f"{head} 정보 없음"
@@ -115,7 +107,7 @@ def create_rating_layout(data: dict, season_name: str, season_id: Optional[int] 
     if chart:
         children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut_outlook.png', chart))))
     notes = []
-    if any(t[5] for t in tiers):
+    if any(t[4] for t in tiers):
         notes.append("휴면 강등 반영")
     if chart:
         notes.append("막판 급등 반영")
@@ -149,11 +141,11 @@ def create_rating_layout(data: dict, season_name: str, season_id: Optional[int] 
 def _outlook_chart(history, tiers, now: datetime) -> Optional[bytes]:
     """최근 2주 휴면 강등 컷과 시즌 종료까지 날마다 오전 9시 예상 범위. 예상이 하나도 없으면 None"""
     bands, series, names = [], [], []
-    for tier, icon, _, rp, official, _, start, outlook in tiers:
+    for tier, icon, _, official, _, start, outlook in tiers:
         if not outlook:
             continue
         colour = visual.TIER_COLOURS[icon]
-        future = [(t, *(max(v, TierSystem.RANKED_GATE) for v in vals)) for t, *vals in outlook['future']]
+        future = [(t, *(max(v, TierSystem.RANKED_GATE) for v in vals)) for t, *vals in outlook]
         bands.append((now, start, future, colour))
         own = [p for p in rank_history.at_nine(history, official + 2)[-14:] if p[0] < now]
         series.append((own + [(now, start)], colour))
@@ -244,7 +236,7 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
     lines = [f"### {current}\n**{mmr:,}** RP" + (f" | {place:,}위" if place else "")]
     board = [int(r['mmr']) for r in ranked]
     tiers = tier_cuts(data)
-    for tier, icon, _, _, _, _, cut, outlook in tiers:
+    for tier, icon, _, _, _, cut, outlook in tiers:
         if not cut:
             continue
         gap = cut - mmr
@@ -254,7 +246,7 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
             text += f", 사이에 {sum(1 for v in board if min(mmr, cut) < v < max(mmr, cut)):,}명"
         if outlook:
             # 보이는 종료 예상이 10 단위라 차이도 같은 값으로 계산
-            final = round(outlook['future'][-1][1], -1)
+            final = round(outlook[-1][1], -1)
             text += f"\n-# 종료 예상 컷 {final:,.0f}" + (f"까지 {final - mmr:,.0f} RP" if final > mmr else f"보다 {mmr - final:,.0f} RP 위")
         lines.append(text.strip())
     if rank_server(user_rank) not in (None, RANKING_SERVER):

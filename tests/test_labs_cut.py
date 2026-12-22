@@ -8,7 +8,7 @@ from unittest import mock
 import helpers  # noqa: F401
 
 from commands import rating
-from utils import labs_cut
+from utils import labs_cut, rank_history
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/cut.json').read_text())
 
@@ -33,15 +33,31 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         self.cut.write_text(json.dumps({**data, **extra}))
         labs_cut._cache.clear()
 
-    async def test_other_season_is_ignored(self):
+    def test_other_season_is_ignored(self):
         self.write(FIXTURE)
         self.assertIsNone(labs_cut.cut(43))
-        self.assertEqual(await rating.fetch_rating_info(None, 43), (None, None))
+        self.assertEqual(rating.board_cuts(43), (None, None))
 
-    async def test_boards_come_from_file(self):
-        self.write(FIXTURE)
-        a, b = await rating.fetch_rating_info(None, 41)
-        self.assertEqual((a['mmr'], b['mmr']), (FIXTURE['tiers']['eternity']['board'], FIXTURE['tiers']['demigod']['board']))
+    def test_boards_come_from_file(self):
+        gate = rating.TierSystem.RANKED_GATE
+        for eternity, demigod, expected in ((gate + 700, gate + 100, (gate + 700, gate + 100)),
+                                            (gate + 50, gate - 400, (gate + 50, gate)), (gate, None, (gate, None))):
+            with self.subTest(eternity=eternity, demigod=demigod):
+                self.write({**FIXTURE, 'tiers': {'eternity': {'board': eternity}, 'demigod': {'board': demigod}}})
+                self.assertEqual(rating.board_cuts(41), expected)
+
+    def test_hourly_history(self):
+        now = time.time()
+        state = Path(self.dir.name, 'rank_history.json')
+        state.write_text(json.dumps({
+            'ranks': [[now - h * 3600, season, {'a': h}] for h, season in ((19, 41), (23, 41), (27, 41), (24, 40))],
+            'cuts': [[1, 41, 9000, 8000], [2, 41, 9100, 8100, 9050, 8050], [3, 40, 1, 1]]}))
+        with mock.patch.object(rank_history, 'PATH', str(state)):
+            self.assertEqual(rank_history.ranks_day_ago(41), {'a': 23})
+            self.assertEqual(rank_history.cut_history(41), [(1, 9000, 8000, None, None), (2, 9100, 8100, 9050, 8050)])
+            state.unlink()
+            self.assertIsNone(rank_history.ranks_day_ago(41))
+            self.assertEqual(rank_history.cut_history(41), [])
 
     def test_tier_tuple_shape(self):
         data = json.loads(json.dumps(FIXTURE))
@@ -49,10 +65,11 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
                                          forecast=[[1795000000, 9150.0, 9100.0, 9200.0, 9090.0]])
         data['tiers']['demigod'].update(dropped=None)
         eternity, demigod = rating.tier_cuts(data)
-        self.assertEqual(eternity[5], (9100, 12, True))
-        self.assertEqual(eternity[6], 9100)
-        self.assertEqual(eternity[7]['future'][0][1:], (9150.0, 9100.0, 9200.0))
-        self.assertIsNone(demigod[5])
+        self.assertEqual(eternity[4], (9100, 12, True))
+        self.assertEqual(eternity[5], 9100)
+        self.assertEqual(eternity[6][0][1:], (9150.0, 9100.0, 9200.0))
+        self.assertIsNone(demigod[4])
+        self.assertEqual(demigod[6], [])
 
     def test_card_marks_stale_data(self):
         self.write(FIXTURE, updatedAt=round(time.time()) - 4 * 3600)

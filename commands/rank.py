@@ -9,7 +9,7 @@ from discord import app_commands
 from typing import Any, Dict, List, Optional, Tuple
 from client import ERClient
 
-from commands.rating import cut_rp, fetch_rating_info
+from commands.rating import board_cuts
 from commands.season import get_ranked_season
 from utils.config import config
 from utils.layouts import send_card, CooldownLayoutView
@@ -202,8 +202,7 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
     cuts = (None, None)
     if (rank_server(user_rank) == RANKING_SERVER
             and int(stats.get('mmr', 0)) >= TierSystem.TIERS["미스릴"]["base"]):
-        rank_300, rank_1000 = await fetch_rating_info(client, season_id)
-        cuts = (cut_rp(rank_300), cut_rp(rank_1000))
+        cuts = board_cuts(season_id)
 
     view = create_rank_layout(nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
     if isinstance(view, RankView):
@@ -244,7 +243,7 @@ async def tier_snapshot(client: ERClient, nickname: str) -> Optional[Dict[str, A
     for g in (games or {}).get('userGames') or []:
         if g.get('matchingMode') == 3 and g.get('seasonId') == season_id and g.get('mmrAfter'):
             if last is None:
-                at = datetime.fromisoformat(g['startDtm'].replace('+0900', '+09:00')).timestamp() if g.get('startDtm') else None
+                at = datetime.fromisoformat(g['startDtm']).timestamp() if g.get('startDtm') else None
                 last = {'gain': int(g.get('mmrGain') or 0), 'at': at}
             if g.get('gameRank'):
                 recent.append(int(g['gameRank']))
