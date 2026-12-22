@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 import unittest
@@ -25,7 +26,9 @@ def article(aid, title='새 글', created=None):
 def make_alerts():
     cog = alerts.Alerts.__new__(alerts.Alerts)
     cog.client, cog._failures = None, {}
-    cog.deliver = mock.AsyncMock(return_value=1)
+    cog._cut_view = cog._cut_key = None
+    cog._cut_tries = {}
+    cog.deliver = mock.AsyncMock(return_value=0)
     return cog
 
 
@@ -65,6 +68,7 @@ class CheckTest(unittest.IsolatedAsyncioTestCase):
     async def check(self, cog, key, path, name, articles):
         with mock.patch.object(alerts.api_client, 'get', mock.AsyncMock(return_value={'articles': articles})) as get:
             await cog.check_category(key, path, name)
+            await cog.send_queue()
         self.assertIn(f'category={path}&', get.call_args.args[0])
 
     async def test_first_check_only_records(self):
@@ -74,11 +78,13 @@ class CheckTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guild_settings.state('seen_event'), [2, 1])
 
     async def test_sends_only_new(self):
+        guild_settings.put(GUILD, 'alert_esports', 300)
         cog = make_alerts()
         await self.check(cog, 'alert_esports', 'esports', 'E스포츠', [article(1)])
         await self.check(cog, 'alert_esports', 'esports', 'E스포츠', [article(3), article(2, ''), article(1)])
         self.assertEqual(cog.deliver.await_count, 1)
-        key, make = cog.deliver.await_args.args
+        key, make, only, _ = cog.deliver.await_args.args
+        self.assertEqual(only, {GUILD})
         self.assertEqual(key, 'alert_esports')
         view = make()
         self.assertEqual(helpers.text_of(view), '### 새 글')
@@ -91,6 +97,7 @@ class CheckTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_patch_keeps_old_state(self):
         guild_settings.set_state('seen_patches', [1])
+        guild_settings.put(GUILD, 'alert_patch', 300)
         cog = make_alerts()
         await self.check(cog, 'alert_patch', 'patchnote', '패치노트', [article(2), article(1)])
         self.assertEqual(cog.deliver.await_count, 1)
@@ -98,6 +105,7 @@ class CheckTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_article_not_sent(self):
         guild_settings.set_state('seen_news', [1])
+        guild_settings.put(GUILD, 'alert_news', 300)
         cog = make_alerts()
         await self.check(cog, 'alert_news', 'news', '새소식', [article(2, created='2020-01-01T00:00:00Z'), article(1)])
         cog.deliver.assert_not_called()
@@ -110,6 +118,94 @@ class CheckTest(unittest.IsolatedAsyncioTestCase):
                          ['news', 'patchnote', 'esports', 'event', 'broadcasts', 'dev'])
         self.assertEqual(cog._failures['패치노트'], 1)
         self.assertEqual(cog._failures['새소식'], 0)
+
+
+class DeliverTest(unittest.IsolatedAsyncioTestCase):
+    """일시 오류와 재시작 뒤에도 남은 서버만 이어서 받는지 확인"""
+    def setUp(self):
+        clear()
+        self.guilds = {}
+        for gid in (1, 2, 3):
+            guild = helpers.FakeGuild(gid)
+            channel = helpers.FakeChannel(gid * 100, guild)
+            guild.get_channel = {channel.id: channel}.get
+            guild.unavailable = False
+            guild.channel = channel
+            self.guilds[gid] = guild
+            for key in ('alert_event', 'alert_cut'):
+                guild_settings.put(gid, key, channel.id)
+        for patcher in (mock.patch.object(discord, 'TextChannel', helpers.FakeChannel),
+                        mock.patch.object(alerts.asyncio, 'sleep', mock.AsyncMock())):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def cog(self):
+        cog = make_alerts()
+        del cog.deliver
+        cog.client = SimpleNamespace(get_guild=self.guilds.get)
+        return cog
+
+    def sent(self):
+        return [len(g.channel.sent) for g in self.guilds.values()]
+
+    async def queue(self, *articles):
+        guild_settings.set_state('seen_event', [1])
+        cog = self.cog()
+        with mock.patch.object(alerts.api_client, 'get', mock.AsyncMock(return_value={'articles': list(articles)})):
+            await cog.check_category('alert_event', 'event', '이벤트')
+        return cog
+
+    async def test_temporary_failure_retried_only_there(self):
+        cog = await self.queue(article(2), article(1))
+        send = self.guilds[2].channel.send
+        self.guilds[2].channel.send = mock.AsyncMock(side_effect=OSError('끊김'))
+        await cog.send_queue()
+        self.assertEqual(self.sent(), [1, 0, 1])
+        self.guilds[2].channel.send = send
+        # 재시작한 것처럼 새로 만들어도 저장된 목록으로 이어 보냄
+        await self.cog().send_queue()
+        await self.cog().send_queue()
+        self.assertEqual(self.sent(), [1, 1, 1])
+        self.assertEqual(guild_settings.state('news_queue'), [])
+
+    async def test_stopped_midway_continues(self):
+        cog = await self.queue(article(2), article(1))
+        self.guilds[2].channel.send = mock.AsyncMock(side_effect=asyncio.CancelledError)
+        with self.assertRaises(asyncio.CancelledError):
+            await cog.send_queue()
+        self.assertEqual(guild_settings.state('news_queue')[0]['guilds'], [3])
+
+    async def test_gives_up_and_turned_off_not_retried(self):
+        cog = await self.queue(article(2), article(1))
+        self.guilds[1].get_channel = lambda cid: None
+        self.guilds[2].unavailable = True
+        with self.assertLogs(alerts.logger, 'ERROR') as logs:
+            for _ in range(alerts.MAX_TRIES + 2):
+                await cog.send_queue()
+        self.assertEqual(len(logs.output), 1)
+        self.assertEqual(self.sent(), [0, 0, 1])
+        self.assertEqual(guild_settings.get(1, 'alert_event'), 0)
+        self.assertEqual(guild_settings.state('news_queue'), [])
+
+    async def test_broken_article_does_not_block_others(self):
+        broken = {**article(3), 'i18ns': {}}
+        with self.assertLogs(alerts.logger, 'ERROR'):
+            cog = await self.queue(broken, article(2), article(1))
+        await cog.send_queue()
+        self.assertEqual(self.sent(), [1, 1, 1])
+
+    async def test_daily_cut_retries_failed_server(self):
+        hour = datetime.now(alerts.KST).hour
+        for gid in self.guilds:
+            guild_settings.put(gid, 'cut_hour', hour)
+        cog = self.cog()
+        cog.cut_view = mock.AsyncMock(return_value=discord.ui.LayoutView())
+        self.guilds[2].channel.send = mock.AsyncMock(side_effect=OSError('끊김'))
+        for _ in range(alerts.MAX_TRIES + 3):
+            await cog.post_daily_cut()
+        self.assertEqual(self.sent(), [1, 0, 1])
+        self.assertEqual(self.guilds[2].channel.send.await_count, alerts.MAX_TRIES)
+        self.assertEqual(set(guild_settings.state('cut_posted')), {'1', '3'})
 
 
 class SettingsViewTest(unittest.IsolatedAsyncioTestCase):

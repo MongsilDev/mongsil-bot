@@ -25,6 +25,8 @@ NEWS = 'https://playeternalreturn.com/api/v1/posts/news?category={}&page=1&hl=ko
 ARTICLE = 'https://playeternalreturn.com/posts/news/{}?hl=ko-KR'
 # 공지가 늦게 수정돼도 오래된 글은 알리지 않음
 RECENT = 3 * 86400
+# 보내지 못한 서버에 다시 시도하는 횟수. 새 글은 5분마다, 이터컷은 1분마다 한 번
+MAX_TRIES = 12
 
 
 def hour_label(hour: int) -> str:
@@ -70,6 +72,7 @@ class Alerts(commands.Cog):
         self._cut_view = None
         self._failures: dict = {}
         self._cut_key = None
+        self._cut_tries: dict = {}
         self.watch_news.start()
         self.daily_cut.start()
 
@@ -82,8 +85,11 @@ class Alerts(commands.Cog):
         guild_settings.log(guild_id, f"{guild_settings.off_text(key)}, {reason}", source='bot')
         logger.warning(f"알림 끔: {guild_id} {key} {reason}")
 
-    async def deliver(self, key: str, make: Callable[[], ui.LayoutView], only: Optional[Set[int]] = None) -> int:
-        targets = [(g, c) for g, c in guild_settings.guilds_with(key) if only is None or g in only]
+    async def deliver(self, key: str, make: Callable[[], ui.LayoutView], only: Set[int],
+                      mark: Callable[[int, bool], bool]) -> int:
+        """아직 받지 못한 서버(only)에 보냄. 재시작해도 이어 보내고 두 번 보내지 않게 서버마다 전송 직전에 mark(서버, True)로
+        저장하고, 일시 오류로 실패하면 mark(서버, False)로 되돌림. 실패하고 건너뛴 서버 수를 반환"""
+        targets = [(g, c) for g, c in guild_settings.guilds_with(key) if g in only]
         sent = failed = skipped = 0
         for guild_id, channel_id in targets:
             guild = self.client.get_guild(guild_id)
@@ -91,14 +97,20 @@ class Alerts(commands.Cog):
             if guild is None or guild.unavailable:
                 skipped += 1
                 continue
+            if not mark(guild_id, True):
+                failed += 1
+                continue
             if await self.post(guild, channel_id, key, make):
                 sent += 1
             else:
                 failed += 1
+                # 채널이 없거나 권한이 없으면 post가 알림을 꺼서 다시 보내지 않음
+                if guild_settings.get(guild_id, key):
+                    mark(guild_id, False)
             await asyncio.sleep(0.2)
         if targets:
             logger.info(f"알림 전송 {key}: 보냄 {sent}, 실패 {failed}, 건너뜀 {skipped}")
-        return sent
+        return failed + skipped
 
     async def post(self, guild: discord.Guild, channel_id: int, key: str, make: Callable[[], ui.LayoutView],
                    mentions: Optional[discord.AllowedMentions] = None) -> bool:
@@ -131,6 +143,11 @@ class Alerts(commands.Cog):
                 self._failures[name] = 0
             except Exception as e:
                 self.note_failure(name, e)
+        try:
+            await self.send_queue()
+            self._failures['새 글 전송'] = 0
+        except Exception as e:
+            self.note_failure('새 글 전송', e)
 
     async def check_category(self, key: str, path: str, name: str):
         articles = (await api_client.get(NEWS.format(path), use_cache=False))['articles']
@@ -145,14 +162,48 @@ class Alerts(commands.Cog):
         new = [a for a in articles if a['id'] not in seen]
         if not new:
             return
-        if not guild_settings.set_state(state_key, (ids + [i for i in seen if i not in ids])[:60]):
-            return
-        emoji = EMOJIS['patch_note'] if key == 'alert_patch' else EMOJIS['web']
+        queue = guild_settings.state('news_queue', [])
+        queued = {(q['key'], q['article']['id']) for q in queue}
+        guilds = [g for g, _ in guild_settings.guilds_with(key)]
         for article in sorted(new, key=lambda a: a['id']):
-            # 제목이 빈 글은 공식 사이트 첫 화면으로 넘어감
-            if _recent(article) and _title(article):
+            try:
+                # 제목이 빈 글은 공식 사이트 첫 화면으로 넘어감
+                if not guilds or (key, article['id']) in queued or not _recent(article) or not _title(article):
+                    continue
                 logger.info(f"{name} 알림 시작: {_title(article)}")
-                await self.deliver(key, lambda: news_layout(article, name, emoji))
+            except Exception as e:
+                # 형식이 다른 글은 빼고 함께 올라온 글은 그대로 보냄
+                logger.error(f"{name} 글을 읽지 못해 알림에서 뺌: {article['id']} {type(e).__name__}: {e}")
+                continue
+            kept = {k: article[k] for k in ('id', 'i18ns', 'thumbnail_url', 'url') if k in article}
+            queue.append({'key': key, 'name': name, 'article': kept, 'guilds': guilds, 'tries': 0})
+        # 저장 사이에 종료돼도 글이 빠지지 않게 보낼 목록을 먼저 저장
+        if guild_settings.set_state('news_queue', queue):
+            guild_settings.set_state(state_key, (ids + [i for i in seen if i not in ids])[:60])
+
+    async def send_queue(self):
+        """보낼 목록에 남은 서버에 새 글을 보냄. 재시작이나 일시 오류로 못 보낸 서버는 다음 회차에 이어서 보냄"""
+        queue = guild_settings.state('news_queue', [])
+        for item in list(queue):
+            key, name = item['key'], item['name']
+
+            def mark(guild_id: int, done: bool) -> bool:
+                left = [g for g in item['guilds'] if g != guild_id]
+                item['guilds'] = left if done else left + [guild_id]
+                return guild_settings.set_state('news_queue', queue)
+
+            emoji = EMOJIS['patch_note'] if key == 'alert_patch' else EMOJIS['web']
+            try:
+                remaining = await self.deliver(key, lambda: news_layout(item['article'], name, emoji), set(item['guilds']), mark)
+            except Exception as e:
+                logger.error(f"{name} 알림 전송 중단: {item['article']['id']} {type(e).__name__}: {e}")
+                remaining = len(item['guilds'])
+            item['tries'] += 1
+            if not remaining or item['tries'] >= MAX_TRIES:
+                if remaining:
+                    logger.error(f"{name} 알림을 {remaining}개 서버에 보내지 못하고 끝냄: {item['article']['id']}")
+                queue.remove(item)
+            guild_settings.set_state('news_queue', queue)
 
     async def cut_view(self) -> Optional[ui.LayoutView]:
         """labs 정각 회차 결과로 만든 카드. 이번 정각 값이 없으면 10분까지 None으로 다시 기다리고, 그 뒤에는 직전 값으로 보냄"""
@@ -165,6 +216,9 @@ class Alerts(commands.Cog):
         season_id, season_name = season
         data = labs_cut.cut(season_id)
         now = time.time()
+        # 1분마다 불리므로 50분에 한 번만 남음
+        if not data and 3000 <= now % 3600 < 3060:
+            logger.error(f"매일 이터컷: 시즌 {season_id} 컷 정보가 50분째 없어 이번 시각에 보내지 못함")
         if not data or (data.get('updatedAt', 0) < now - now % 3600 and now % 3600 < 600):
             return None
         return create_rating_layout(data, season_name, season_id, top=labs_cut.top(season_id))
@@ -183,7 +237,8 @@ class Alerts(commands.Cog):
         now = datetime.now(KST)
         today = now.date().isoformat()
         posted = guild_settings.state('cut_posted', {})
-        due = {gid for gid, _ in subs if guild_settings.get(gid, 'cut_hour') == now.hour and posted.get(str(gid)) != today}
+        due = {gid for gid, _ in subs if guild_settings.get(gid, 'cut_hour') == now.hour and posted.get(str(gid)) != today
+               and self._cut_tries.get(gid) != (today, MAX_TRIES)}
         if not due:
             return
         # 같은 시각 서버들은 같은 카드를 받음
@@ -194,11 +249,19 @@ class Alerts(commands.Cog):
                 if first:
                     logger.info(f"매일 이터컷 {now.hour}시: 컷 정보가 없어 다음 분에 다시 시도")
                 return
-        posted.update({str(gid): today for gid in due})
-        if not guild_settings.set_state('cut_posted', posted):
-            return
         view = self._cut_view
-        await self.deliver('alert_cut', lambda: view, only=due)
+
+        def mark(guild_id: int, done: bool) -> bool:
+            if done:
+                posted[str(guild_id)] = today
+            else:
+                posted.pop(str(guild_id), None)
+            return guild_settings.set_state('cut_posted', posted)
+
+        for gid in due:
+            day, tries = self._cut_tries.get(gid, (today, 0))
+            self._cut_tries[gid] = (today, tries + 1 if day == today else 1)
+        await self.deliver('alert_cut', lambda: view, due, mark)
         self._failures['매일 이터컷'] = 0
 
     @watch_news.before_loop
