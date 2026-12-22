@@ -19,7 +19,6 @@ class SeasonChangeTest(unittest.IsolatedAsyncioTestCase):
     """11-12 09:00 정규 시즌 12가 끝나고 Pre-Season22 행이 늦게 생겨도 랭크는 시즌 41을 씀"""
 
     async def ranked(self, data):
-        season._season_cache = season._season_cache_time = None
         with mock.patch('utils.api_client.api_client.get', mock.AsyncMock(return_value=data)):
             return await season.get_ranked_season(), await season.get_season_info()
 
@@ -64,7 +63,6 @@ class RegularStartTest(unittest.IsolatedAsyncioTestCase):
             def now(cls, tz=None):
                 return now.astimezone(tz) if tz else now.replace(tzinfo=None)
 
-        season._season_cache = season._season_cache_time = None
         data = listing({**S41, 'isCurrent': 0}, self.PRE, self.S43)
         with mock.patch.object(season, 'datetime', Clock), \
                 mock.patch('utils.api_client.api_client.get', mock.AsyncMock(return_value=data)):
@@ -84,10 +82,10 @@ class RegularStartTest(unittest.IsolatedAsyncioTestCase):
         _, _, fresh = await self.at(2026, 11, 22, 12, 0)
         self.assertFalse(fresh)
 
-    async def test_cache_expires_at_start(self):
-        await self.at(2026, 11, 19, 11, 50)
-        # 11:50에 받은 프리 시즌 캐시를 12:00 넘어서 쓰지 않음
-        self.assertLessEqual(season._season_cache_time + season.SEASON_CACHE_TTL, datetime(2026, 11, 19, 12, 0))
+    async def test_switches_at_start_after_earlier_lookup(self):
+        (before, _), _, _ = await self.at(2026, 11, 19, 11, 50)
+        (after, _), _, _ = await self.at(2026, 11, 19, 12, 0)
+        self.assertEqual((before, after), (41, 43))
 
 
 if __name__ == '__main__':

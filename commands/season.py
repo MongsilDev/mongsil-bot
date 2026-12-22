@@ -32,11 +32,6 @@ SEASON_CODENAMES: Dict[int, str] = {
     41: "세일링",  # 정규 시즌 12
 }
 
-# 시즌 데이터 캐시 (API 호출 최소화)
-_season_cache: Optional[Dict[str, Any]] = None
-_season_cache_time: Optional[datetime] = None
-SEASON_CACHE_TTL = timedelta(minutes=30)
-
 def get_season_name(season_id: int, season_name: str) -> str:
     """
     시즌 ID와 시즌 이름을 기반으로 한국어 시즌 이름을 생성합니다.
@@ -80,18 +75,9 @@ def _in_period(season: Dict[str, Any], now: datetime) -> bool:
     return bool(start and end and start <= now < end)
 
 
-def _next_start(season_list: List[Any], now: datetime) -> datetime:
-    """now 뒤에 시작하는 가장 이른 시즌의 시작 시각(naive 로컬). 없으면 먼 미래"""
-    starts = [_parse_season_date(s.get('seasonStart') or '') for s in season_list if isinstance(s, dict)]
-    later = [t for t in starts if t and t > now]
-    if not later:
-        return datetime.max
-    return datetime.now() + (min(later) - now)
-
-
 async def fetch_season_data(season_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """
-    API에서 시즌 정보를 가져옵니다. 캐시를 사용하여 API 호출을 최소화합니다.
+    API에서 시즌 정보를 가져옵니다.
 
     Args:
         season_id: 특정 시즌 ID를 찾을 경우 사용. None이면 현재 시즌(isCurrent=1)을 반환.
@@ -99,13 +85,6 @@ async def fetch_season_data(season_id: Optional[int] = None) -> Optional[Dict[st
     Returns:
         시즌 정보 딕셔너리 또는 None
     """
-    global _season_cache, _season_cache_time
-
-    # 현재 시즌 조회 시 캐시 확인
-    if season_id is None and _season_cache is not None and _season_cache_time is not None:
-        if datetime.now() - _season_cache_time < SEASON_CACHE_TTL:
-            return _season_cache
-
     try:
         from utils.api_client import api_client
 
@@ -113,8 +92,7 @@ async def fetch_season_data(season_id: Optional[int] = None) -> Optional[Dict[st
         base_url = config.api_url.replace('/v1', '/v2')
         url = f'{base_url}/data/Season'
 
-        # 모듈 캐시(30분)와 정렬. api_client 기본 TTL(1시간)이 더 길면 30분 갱신이 무력화된다
-        data = await api_client.get(url, use_cache=True, ttl=1800)
+        data = await api_client.get(url, ttl=1800)
 
         if not data:
             logger.warning("시즌 API 응답 없음")
@@ -150,11 +128,6 @@ async def fetch_season_data(season_id: Optional[int] = None) -> Optional[Dict[st
                 default=None
             )
 
-        if current_season:
-            # 캐시 업데이트. 다음 시즌 시작 시각을 넘기지 않게 그 전에 만료
-            _season_cache = current_season
-            _season_cache_time = min(datetime.now(), _next_start(season_list, now) - SEASON_CACHE_TTL)
-
         return current_season
 
     except Exception as e:
@@ -188,23 +161,12 @@ async def get_ranked_season() -> Optional[Tuple[int, str]]:
     return season_id, get_season_name(season_id, season_name_raw)
 
 def _parse_season_date(date_str: str) -> Optional[datetime]:
-    """시즌 날짜 문자열을 파싱합니다. 여러 형식을 지원합니다."""
-    formats = [
-        '%Y-%m-%dT%H:%M:%S%z',      # ISO 8601 with timezone
-        '%Y-%m-%dT%H:%M:%S.%f%z',   # ISO 8601 with microseconds
-        '%Y-%m-%dT%H:%M:%S',         # ISO 8601 without timezone
-        '%Y-%m-%d %H:%M:%S',         # 공백 구분 형식
-        '%Y/%m/%d %H:%M:%S',         # 슬래시 형식
-    ]
-    for fmt in formats:
-        try:
-            dt = datetime.strptime(date_str, fmt)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=KST)
-            return dt
-        except ValueError:
-            continue
-    return None
+    """시즌 날짜 문자열을 파싱합니다. 시간대가 없으면 KST로 읽습니다."""
+    try:
+        dt = datetime.fromisoformat(date_str)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=KST)
 
 FRESH_DAYS = 3
 
