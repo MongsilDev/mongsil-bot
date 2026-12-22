@@ -64,8 +64,10 @@ def rename(user_id: int, nickname: str) -> None:
         logger.warning(f"계정 닉네임 갱신 실패: {e}")
 
 
-def delete(user_id: int) -> None:
+def delete(user_id: int) -> bool:
     try:
         db.execute("DELETE FROM accounts WHERE user_id = ?", (user_id,))
+        return True
     except sqlite3.Error as e:
         logger.warning(f"계정 삭제 실패: {e}")
+        return False

@@ -10,7 +10,7 @@ from discord import app_commands, ui
 from discord.ext import commands
 from utils.config import config
 from utils.layouts import send_card
-from utils.errors import handle_errors, InvalidUidError, NotFoundError
+from utils.errors import APIError, handle_errors, InvalidUidError, NotFoundError
 from utils.logging_config import get_logger
 from utils.emojis import EMOJIS
 from commands import account
@@ -93,45 +93,42 @@ async def _fetch_games(client, user_id: str, start_date: datetime.date,
     max_requests = 30
     request_count = 0
 
-    try:
-        while request_count < max_requests:
-            url = f"{config.api_url}/user/games/uid/{user_id}"
-            if next_cursor:
-                url += f"?next={next_cursor}"
+    while request_count < max_requests:
+        url = f"{config.api_url}/user/games/uid/{user_id}"
+        if next_cursor:
+            url += f"?next={next_cursor}"
 
-            data = await client.api_client.get(url, use_cache=True, ttl=300)
-            if not data:
-                logger.warning("게임 기록 조회 실패")
-                return games, False
-            if data.get('message') in ('User Not Found', 'Unauthorized'):
-                client.api_client.uncache(url)
-                raise InvalidUidError(f"게임 기록 {data['message']}: {user_id}",
-                                      "유저 정보를 찾을 수 없습니다.\n닉네임을 바꿨다면 새 닉네임으로 조회해주세요.")
-            for game in data.get('userGames', data.get('games', [])):
-                try:
-                    started = datetime.strptime(game['startDtm'], "%Y-%m-%dT%H:%M:%S.%f%z").astimezone(KST)
-                except (ValueError, KeyError):
-                    continue
-                if started.date() < start_date or (seen and started <= seen):
-                    return games, True
-                games.append(GameStats(
-                    date=started.date(),
-                    play_time=game.get('playTime', 0),
-                    mode=game.get('matchingMode', 0),
-                    nickname=game.get('nickname', ''),
-                    start=started,
-                ))
-
-            if not data.get('next'):
+        data = await client.api_client.get(url, use_cache=True, ttl=300)
+        if not data:
+            logger.warning("게임 기록 조회 실패")
+            return games, False
+        if data.get('message') in ('User Not Found', 'Unauthorized'):
+            client.api_client.uncache(url)
+            raise InvalidUidError(f"게임 기록 {data['message']}: {user_id}",
+                                  "유저 정보를 찾을 수 없습니다.\n닉네임을 바꿨다면 새 닉네임으로 조회해주세요.")
+        if data.get('code') not in (200, 404):
+            raise APIError(f"게임 기록 조회 실패: {data.get('code')} {data.get('message')}",
+                           "플레이 기록을 불러오지 못했습니다.\n잠시 후 다시 시도해주세요.")
+        for game in data.get('userGames', data.get('games', [])):
+            try:
+                started = datetime.strptime(game['startDtm'], "%Y-%m-%dT%H:%M:%S.%f%z").astimezone(KST)
+            except (ValueError, KeyError):
+                continue
+            if started.date() < start_date or (seen and started <= seen):
                 return games, True
-            next_cursor = data['next']
-            request_count += 1
-        return games, False
-    except InvalidUidError:
-        raise
-    except Exception as e:
-        logger.error(f"게임 기록 조회 실패: {e}", exc_info=True)
-        raise
+            games.append(GameStats(
+                date=started.date(),
+                play_time=game.get('playTime', 0),
+                mode=game.get('matchingMode', 0),
+                nickname=game.get('nickname', ''),
+                start=started,
+            ))
+
+        if not data.get('next'):
+            return games, True
+        next_cursor = data['next']
+        request_count += 1
+    return games, False
 
 
 def _hourly(games: List[GameStats], dates: List[datetime.date]) -> List[List[int]]:

@@ -3,7 +3,7 @@ import time
 import discord
 from discord.ext import commands
 from discord import app_commands, ui
-from typing import List, Dict, NamedTuple, Optional
+from typing import List, Dict, NamedTuple, Optional, Tuple
 from client import ERClient
 from commands.season import fresh_season, get_ranked_season, get_season_info
 import math
@@ -70,19 +70,20 @@ GUILD_RANKS = 20
 _guild_ranking_cache: Dict[tuple, tuple] = {}
 
 
-async def guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> List[tuple]:
+async def guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[tuple], bool]:
     """/계정으로 등록한 이 서버 멤버의 RP 순. 버튼 반복에 대비해 서버별 5분 캐시"""
     key = (guild.id, season_id)
     cached = _guild_ranking_cache.get(key)
     if cached and time.monotonic() - cached[0] < 300:
-        return cached[1]
-    rows = await _guild_ranking(client, guild, season_id)
-    _guild_ranking_cache[key] = (time.monotonic(), rows)
-    return rows
+        return cached[1], True
+    rows, complete = await _guild_ranking(client, guild, season_id)
+    if complete:
+        _guild_ranking_cache[key] = (time.monotonic(), rows)
+    return rows, complete
 
 
-async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> List[tuple]:
-    """(표시 이름, 닉네임, RP, 티어, 순위 문구)"""
+async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[tuple], bool]:
+    """멤버별 순위 줄과 전원 조회 성공 여부"""
     registered = accounts.all_accounts()
     members = {}
     for i in range(0, len(registered), 100):
@@ -93,18 +94,21 @@ async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int)
 
     async def one(user_id: int, uid: str, nickname: str):
         async with limit:
-            try:
-                stats, rank = await asyncio.gather(fetch_user_stats_solo(client, uid, season_id),
-                                                   fetch_user_rank(client, uid, season_id))
-            except Exception:
-                return None
+            stats, rank = await asyncio.gather(fetch_user_stats_solo(client, uid, season_id),
+                                               fetch_user_rank(client, uid, season_id))
         if not stats:
             return None
         tier, place = tier_and_place(stats, rank)
         return members[user_id], (rank or {}).get('nickname') or nickname, int(stats.get('mmr', 0)), tier, place
 
-    rows = await asyncio.gather(*[one(*r) for r in registered if r[0] in members])
-    return sorted((r for r in rows if r), key=lambda r: -r[2])
+    found = await asyncio.gather(*[one(*r) for r in registered if r[0] in members], return_exceptions=True)
+    failed = [r for r in found if isinstance(r, Exception)]
+    rows = sorted((r for r in found if r and not isinstance(r, Exception)), key=lambda r: -r[2])
+    if failed:
+        logger.warning(f"서버 순위 일부 조회 실패: {guild.id} {len(failed)}/{len(found)} {type(failed[0]).__name__}: {failed[0]}")
+        if not rows:
+            raise failed[0]
+    return rows, not failed
 
 
 class PaginationView(CooldownLayoutView):
@@ -119,6 +123,7 @@ class PaginationView(CooldownLayoutView):
         self.season_name = season_name
         self.highlight: Optional[str] = None
         self.guild_rows: Optional[List[tuple]] = None
+        self.guild_complete = True
         self.guild_name = ''
         self.show_guild = False
 
@@ -168,6 +173,8 @@ class PaginationView(CooldownLayoutView):
         sub = [self.season_name, f"등록 멤버 {len(rows)}명"]
         if len(rows) > GUILD_RANKS:
             sub.append(f"상위 {GUILD_RANKS}명")
+        if not self.guild_complete:
+            sub.append("일부 멤버 조회 실패")
         self.add_item(ui.Container(
             ui.TextDisplay(f"### {discord.utils.escape_markdown(self.guild_name)} 순위\n-# " + " | ".join(sub)),
             ui.Separator(),
@@ -212,9 +219,9 @@ class PaginationView(CooldownLayoutView):
             await interaction.response.send_message(view=create_error_layout("서버 순위는 서버 안에서만 확인할 수 있습니다."), ephemeral=True)
             return
         await interaction.response.defer()
-        if show and self.guild_rows is None:
+        if show and (self.guild_rows is None or not self.guild_complete):
             try:
-                self.guild_rows = await guild_ranking(self.client, interaction.guild, self.season_id)
+                self.guild_rows, self.guild_complete = await guild_ranking(self.client, interaction.guild, self.season_id)
                 self.guild_name = interaction.guild.name
             except Exception as e:
                 logger.error(f"서버 순위 조회 실패: {e}", exc_info=True)

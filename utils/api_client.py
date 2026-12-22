@@ -16,6 +16,8 @@ logger = get_logger('api_client')
 
 # 도쿄 bser는 보통 0.1초 안팎. 이보다 느린 응답만 남겨 느린 엔드포인트를 찾음
 SLOW_REQUEST_MS = 500
+# 이보다 오래 기다리라는 429는 재시도하지 않고 바로 안내
+MAX_RETRY_WAIT = 15
 
 # send_card가 카드 생성 태스크에 넣는 dict. 슬롯 대기(sem)와 요청 시간(api)을 초 단위로 더함
 api_timing: ContextVar[Optional[dict]] = ContextVar('api_timing', default=None)
@@ -138,16 +140,16 @@ class OptimizedAPIClient:
                                 self._set_cache(cache_key, data)
                             return data
                         elif response.status == 429:
-                            if attempt >= MAX_RETRIES:
-                                raise APIError(
-                                    f"API Rate limit 초과 (최대 {MAX_RETRIES}회 재시도 후 실패)",
-                                    "요청이 많아 조회하지 못했습니다.\n잠시 후 다시 시도해주세요."
-                                )
                             # Retry-After는 HTTP-date 형식일 수 있어 int 실패 시 기본값 사용
                             try:
                                 retry_after = int(response.headers.get('Retry-After', config.retry_delay))
                             except ValueError:
                                 retry_after = config.retry_delay
+                            if attempt >= MAX_RETRIES or retry_after > MAX_RETRY_WAIT:
+                                raise APIError(
+                                    f"API Rate limit 초과 (재시도 {attempt}회, 대기 {retry_after}초)",
+                                    "요청이 많아 조회하지 못했습니다.\n잠시 후 다시 시도해주세요."
+                                )
                             logger.warning(f"API Rate limit - {retry_after}초 대기 (재시도 {attempt + 1}/{MAX_RETRIES})")
                         else:
                             error_text = await response.text()

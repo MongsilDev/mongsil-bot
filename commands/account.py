@@ -89,14 +89,20 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
     remove = ui.Button(style=discord.ButtonStyle.danger, label="등록 해제")
 
     async def unregister(interaction: discord.Interaction):
-        accounts.delete(interaction.user.id)
-        await interaction.response.edit_message(view=await account_view(client, interaction.user.id))
+        if not accounts.delete(interaction.user.id):
+            await interaction.response.send_message(
+                view=create_error_layout("등록을 해제하지 못했습니다.\n잠시 후 다시 시도해주세요."), ephemeral=True)
+            return
+        await keep(interaction)
 
     async def keep(interaction: discord.Interaction):
-        await interaction.response.edit_message(view=await account_view(client, interaction.user.id))
+        await interaction.response.defer()
+        card = await account_view(client, interaction.user.id)
+        card.message = await interaction.edit_original_response(view=card)
 
     async def confirm(interaction: discord.Interaction):
         ask = CooldownLayoutView(timeout=config.view_timeout_interactive)
+        ask.message = interaction.message
         yes = ui.Button(style=discord.ButtonStyle.danger, label="해제")
         no = ui.Button(style=discord.ButtonStyle.secondary, label="취소")
         yes.callback, no.callback = unregister, keep

@@ -6,6 +6,7 @@ from typing import Dict
 import discord
 
 from .api_client import api_client
+from .errors import DISCORD_ERRORS
 from .logging_config import get_logger
 
 logger = get_logger('앱이모지')
@@ -43,21 +44,26 @@ def tier(icon) -> str:
     return EMOJI.get(TIER_KEYS[index], '') if 0 <= index < len(TIER_KEYS) else ''
 
 
-async def load(client: discord.Client) -> None:
+async def load(client: discord.Client) -> bool:
     try:
         for emoji in await client.fetch_application_emojis():
             EMOJI[emoji.name] = str(emoji)
         logger.info(f"앱 이모지 {len(EMOJI)}개")
-    except discord.HTTPException as e:
-        logger.warning(f"앱 이모지 목록 조회 실패: {e}")
+        return True
+    except DISCORD_ERRORS as e:
+        logger.warning(f"앱 이모지 목록 조회 실패: {type(e).__name__}: {e}")
+        return False
 
 
-async def sync_characters(client: discord.Client) -> None:
-    """게임 데이터에 있는데 얼굴 이모지가 없는 실험체를 등록. 실패하면 이름만 표시
+async def sync_characters(client: discord.Client) -> bool:
+    """게임 데이터에 있는데 얼굴 이모지가 없는 실험체를 등록. 실패하면 이름만 표시하고 False
 
     한 번 올린 얼굴은 디스코드 앱 이모지로 남아 외부 서비스가 없어도 그대로 쓰임.
     외부 이미지는 새 실험체가 추가됐을 때 한 번만 받음
     """
+    # 목록을 못 받은 채로 진행하면 이미 있는 이모지를 모두 다시 올리게 됨
+    if not EMOJI and not await load(client):
+        return False
     try:
         from commands.season import fetch_patch_notes
         from .config import config
@@ -71,7 +77,7 @@ async def sync_characters(client: discord.Client) -> None:
             if name not in EMOJI:
                 missing.append(name)
         if not missing:
-            return
+            return True
         # dak.gg CDN 경로의 게임 버전을 공식 패치 노트에서 구함. 새 버전 경로에는 이미지가 늦게 올라오기도 함
         versions = [f"{p.version}.0" for p in reversed(await fetch_patch_notes())][:4]
         session = await api_client.get_session()
@@ -88,5 +94,7 @@ async def sync_characters(client: discord.Client) -> None:
                 break
             else:
                 logger.warning(f"실험체 얼굴 이미지를 찾지 못함 {name}, 이름으로 표시")
+        return True
     except Exception as e:
         logger.warning(f"실험체 이모지 동기화 실패: {type(e).__name__}: {e}")
+        return False

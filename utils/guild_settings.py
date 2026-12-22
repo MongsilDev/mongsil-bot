@@ -168,6 +168,6 @@ def zoom_allowed(guild_id: int, channel_id: int) -> bool:
     return (channel_id in get(guild_id, 'zoom_channels')) == (mode == 'only')
 
 
-def command_allowed(guild_id: int, channel_id: Optional[int]) -> bool:
-    channels = get(guild_id, 'command_channels')
-    return get(guild_id, 'command_mode') == 'all' or not channels or channel_id in channels
+def command_channels(guild_id: int) -> List[int]:
+    """명령을 쓸 수 있는 채널. 비어 있으면 모든 채널"""
+    return [] if get(guild_id, 'command_mode') == 'all' else get(guild_id, 'command_channels')

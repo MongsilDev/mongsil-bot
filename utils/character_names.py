@@ -27,8 +27,8 @@ CHARACTER_NAMES: Dict[int, str] = {
 _L10N_NAME = re.compile(r"^Character/Name/(\d+)┃(.+)$", re.MULTILINE)
 
 
-async def refresh_character_names() -> None:
-    """L10N Korean 파일에서 실험체 이름을 다시 읽는다. 실패하면 기존 값 유지."""
+async def refresh_character_names() -> bool:
+    """L10N Korean 파일에서 실험체 이름을 다시 읽기. 실패하면 기존 값을 유지하고 False"""
     try:
         meta = await api_client.get(f"{config.api_url}/l10n/Korean", use_cache=False)
         session = await api_client.get_session()
@@ -38,11 +38,12 @@ async def refresh_character_names() -> None:
         names = {int(code): name.strip() for code, name in _L10N_NAME.findall(text)}
     except Exception as e:
         logger.warning(f"실험체 이름 갱신 실패, 기존 목록 유지: {type(e).__name__}: {e}")
-        return
+        return False
 
     if names:
         CHARACTER_NAMES.update(names)
         logger.info(f"실험체 이름 {len(names)}개 갱신")
+    return bool(names)
 
 
 def get_character_name(character_code: int) -> str:

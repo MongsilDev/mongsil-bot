@@ -1,0 +1,134 @@
+"""
+장애가 지나간 뒤 이어서 처리하는지
+"""
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest import mock
+
+from helpers import CODE, FakeChannel, FakeClient, board, db, reset, t
+
+import discord
+
+import client as bot
+from commands import playtime, ranking
+from utils import accounts, api_client, app_emojis, guild_settings
+from utils.errors import APIError
+
+
+class LinkNoticeTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        reset()
+
+    def pending(self):
+        return [r[0] for r in db.execute("SELECT channel_id FROM result_links WHERE pending = 1")]
+
+    async def test_notice_survives_restart(self):
+        channel = FakeChannel(101)
+        links = {101: (CODE, 'A')}
+        # 봇이 켜진 직후라 서버가 아직 열리지 않음
+        await t.Tournament(FakeClient()).apply(CODE, links, post=True)
+        self.assertEqual(self.pending(), [101])
+
+        t._retry.clear()
+        t._retry.update({r['channel_id']: (r['code'], r['grp'])
+                         for r in db.execute("SELECT channel_id, code, grp FROM result_links WHERE pending = 1")})
+        everything = mock.AsyncMock(return_value=[{'code': CODE, 'group': 'A', 'channelId': '101'}])
+        with mock.patch.object(t, 'fetch_all_links', everything), \
+                mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=board())):
+            await t.Tournament(FakeClient(channel)).sync_all()
+        self.assertEqual((len(channel.sent), self.pending(), t._retry), (1, [], {}))
+
+    async def test_unknown_error_not_repeated(self):
+        with mock.patch.object(t, 'fetch_board', mock.AsyncMock(side_effect=KeyError('name'))), \
+                mock.patch.object(t.logger, 'error') as error:
+            await t.Tournament(FakeClient(FakeChannel(101))).apply(CODE, {101: (CODE, 'A')}, post=True)
+        error.assert_called_once()
+        self.assertEqual((self.pending(), t._retry), ([], {}))
+
+
+class CommandChannelTest(unittest.IsolatedAsyncioTestCase):
+    GUILD = 77
+
+    def setUp(self):
+        db.execute("DELETE FROM guild_settings")
+        guild_settings._cache.clear()
+        guild_settings.put(self.GUILD, 'command_mode', 'only')
+        guild_settings.put(self.GUILD, 'command_channels', [1, 2])
+
+    async def check(self, channel_id, alive, unavailable=False):
+        guild = SimpleNamespace(unavailable=unavailable, get_channel=lambda c: c if c in alive else None)
+        send = mock.AsyncMock()
+        inter = SimpleNamespace(
+            extras={}, type=discord.InteractionType.application_command, guild_id=self.GUILD, channel=None,
+            channel_id=channel_id, permissions=discord.Permissions.none(), data={'name': '전적'},
+            user=SimpleNamespace(id=5), created_at=discord.utils.utcnow(), response=SimpleNamespace(send_message=send))
+        ok = await bot.ERClient.command_channel_check(SimpleNamespace(get_guild=lambda _: guild), inter)
+        text = send.await_args.kwargs['view'].children[0].children[0].content if send.await_args else ''
+        return ok, text
+
+    async def test_deleted_channels(self):
+        self.assertEqual(await self.check(2, {1, 2}), (True, ''))
+        ok, text = await self.check(3, {2})
+        self.assertFalse(ok)
+        self.assertIn('<#2>', text)
+        self.assertNotIn('<#1>', text)
+        self.assertEqual(await self.check(3, set()), (True, ''))
+        # 서버 정보가 아직 없으면 저장된 목록으로 판정
+        self.assertFalse((await self.check(3, set(), unavailable=True))[0])
+
+
+class AppEmojiTest(unittest.IsolatedAsyncioTestCase):
+    async def test_no_upload_without_list(self):
+        fake = SimpleNamespace(fetch_application_emojis=mock.AsyncMock(side_effect=OSError('끊김')),
+                               create_application_emoji=mock.AsyncMock())
+        with mock.patch.object(app_emojis, 'EMOJI', {}):
+            self.assertFalse(await app_emojis.sync_characters(fake))
+        fake.create_application_emoji.assert_not_awaited()
+
+
+class ApiTest(unittest.IsolatedAsyncioTestCase):
+    async def test_long_retry_after_fails_at_once(self):
+        api = api_client.OptimizedAPIClient()
+        response = SimpleNamespace(status=429, headers={'Retry-After': '3600'})
+        got = mock.MagicMock()
+        got.__aenter__ = mock.AsyncMock(return_value=response)
+        got.__aexit__ = mock.AsyncMock(return_value=False)
+        session = SimpleNamespace(get=mock.Mock(return_value=got))
+        with mock.patch.object(api, 'get_session', mock.AsyncMock(return_value=session)), \
+                mock.patch.object(api_client.asyncio, 'sleep', mock.AsyncMock()) as sleep:
+            with self.assertRaises(APIError):
+                await api.get('https://example.invalid/')
+        sleep.assert_not_awaited()
+
+    async def test_playtime_maintenance_is_not_empty_record(self):
+        fake = SimpleNamespace(api_client=SimpleNamespace(
+            get=mock.AsyncMock(return_value={'code': 500, 'message': 'maintenance'})))
+        with self.assertRaises(APIError):
+            await playtime._fetch_games(fake, 'uid', date(2026, 12, 1))
+
+
+class GuildRankingTest(unittest.IsolatedAsyncioTestCase):
+    async def rows(self, broken):
+        async def stats(_client, uid, _season):
+            if uid in broken:
+                raise APIError('x', 'x')
+            return {'mmr': 100}
+        guild = SimpleNamespace(id=9, query_members=mock.AsyncMock(
+            return_value=[SimpleNamespace(id=n, display_name=str(n)) for n in (1, 2)]))
+        with mock.patch.object(accounts, 'all_accounts', return_value=[(1, 'a', '가'), (2, 'b', '나')]), \
+                mock.patch.object(ranking, 'fetch_user_stats_solo', stats), \
+                mock.patch.object(ranking, 'fetch_user_rank', mock.AsyncMock(return_value={})), \
+                mock.patch.object(ranking, 'tier_and_place', return_value=('t', 'p')):
+            return await ranking.guild_ranking(None, guild, 1)
+
+    async def test_partial_failure_not_cached(self):
+        ranking._guild_ranking_cache.clear()
+        rows, complete = await self.rows({'b'})
+        self.assertEqual((len(rows), complete), (1, False))
+        rows, complete = await self.rows(set())
+        self.assertEqual((len(rows), complete), (2, True))
+        self.assertIn((9, 1), ranking._guild_ranking_cache)
+        ranking._guild_ranking_cache.clear()
+        with self.assertRaises(APIError):
+            await self.rows({'a', 'b'})

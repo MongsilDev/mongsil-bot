@@ -184,8 +184,10 @@ class ERClient(commands.Bot):
     @tasks.loop(hours=24)
     async def refresh_names(self):
         """시즌 중 추가되는 신규 실험체 이름 반영"""
-        await refresh_character_names()
-        await app_emojis.sync_characters(self)
+        named = await refresh_character_names()
+        synced = await app_emojis.sync_characters(self)
+        # 실패하면 하루를 기다리지 않고 1시간 뒤 다시 시도
+        self.refresh_names.change_interval(hours=24 if named and synced else 1)
 
     async def command_channel_check(self, interaction: discord.Interaction) -> bool:
         """서버가 지정한 채널 밖의 명령을 차단. 서버 관리 권한이 있으면 모든 채널에서 사용 가능"""
@@ -194,9 +196,13 @@ class ERClient(commands.Bot):
             return True
         channel = interaction.channel
         channel_id = channel.parent_id if isinstance(channel, discord.Thread) else interaction.channel_id
-        if guild_settings.command_allowed(interaction.guild_id, channel_id) or interaction.permissions.manage_guild:
+        allowed = guild_settings.command_channels(interaction.guild_id)
+        # 지정한 채널이 모두 삭제된 서버에서는 제한하지 않음
+        guild = self.get_guild(interaction.guild_id)
+        if guild and not guild.unavailable:
+            allowed = [c for c in allowed if guild.get_channel(c)]
+        if not allowed or channel_id in allowed or interaction.permissions.manage_guild:
             return True
-        allowed = guild_settings.get(interaction.guild_id, 'command_channels')
         where = ", ".join(f"<#{c}>" for c in allowed[:5]) + (f" 외 {len(allowed) - 5}개" if len(allowed) > 5 else "")
         try:
             await interaction.response.send_message(
