@@ -24,7 +24,7 @@ _cache: Dict[str, tuple] = {}
 _places: Dict[str, object] = {}
 
 
-def _read(path: str) -> Optional[dict]:
+def read(path: str) -> Optional[dict]:
     try:
         mtime = os.stat(path).st_mtime
     except OSError:
@@ -43,34 +43,34 @@ def _read(path: str) -> Optional[dict]:
 
 def raw() -> Optional[dict]:
     """/api/cut이 그대로 내보내는 cut.json"""
-    return _read(CUT)
+    return read(CUT)
 
 
 def cut(season_id: Optional[int]) -> Optional[dict]:
-    data = _read(CUT)
+    data = read(CUT)
     return data if data and season_id and data.get('season', {}).get('id') == season_id else None
 
 
 def top(season_id: Optional[int]) -> Optional[List[dict]]:
-    data = _read(TOP)
+    data = read(TOP)
     return data.get('topRanks') if data and season_id and data.get('season') == season_id else None
 
 
-def asia(season_id: Optional[int] = None, now: Optional[float] = None) -> Optional[dict]:
+def asia(season_id: Optional[int]) -> Optional[dict]:
     """공식 아시아1 순위표 대신 쓸 재구성 순위. 공식 순위표가 정상이거나 자료가 늦어졌으면 None"""
-    data = _read(ASIA)
+    data = read(ASIA)
     if not data or not data.get('active') or not isinstance(data.get('topRanks'), list):
         return None
     if not season_id or data.get('season') != season_id or not isinstance(data.get('at'), (int, float)):
         return None
-    if (now or time.time()) - data['at'] / 1000 > ASIA_FRESH:
+    if time.time() - data['at'] / 1000 > ASIA_FRESH:
         return None
     return data
 
 
-def asia_place(nickname: Optional[str], season_id: Optional[int], now: Optional[float] = None) -> int:
+def asia_place(nickname: Optional[str], season_id: Optional[int]) -> int:
     """재구성 순위에서 이 닉네임의 아시아1 순위. 없으면 0"""
-    data = asia(season_id, now)
+    data = asia(season_id)
     if not data or not nickname:
         return 0
     if _places.get('data') is not data:
@@ -80,14 +80,14 @@ def asia_place(nickname: Optional[str], season_id: Optional[int], now: Optional[
     return _places['map'].get(nickname, 0)
 
 
-def stale(data: dict, now: Optional[float] = None) -> bool:
-    return (now or time.time()) - data.get('updatedAt', 0) > STALE
+def stale(data: dict) -> bool:
+    return time.time() - data.get('updatedAt', 0) > STALE
 
 
-def race(season_id: Optional[int], now: Optional[float] = None) -> Optional[dict]:
+def race(season_id: Optional[int]) -> Optional[dict]:
     """순위표 300위가 8,300을 넘기 전까지 이터니티 줄 대신 보여 줄 race.json. 닫혔거나 늦어졌으면 None"""
-    data = _read(RACE)
-    if not data or not data.get('open') or not season_id or data.get('season') != season_id or stale(data, now):
+    data = read(RACE)
+    if not data or not data.get('open') or not season_id or data.get('season') != season_id or stale(data):
         return None
     # 형식이 어긋나면 카드를 깨지 않고 원래 300위 줄로 돌아감
     if not isinstance(data.get('count'), int) or not isinstance(data.get('list'), list) \
