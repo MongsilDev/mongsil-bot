@@ -34,6 +34,7 @@ from web.discord_render import images as preview_images
 logger = get_logger('대시보드')
 
 API = 'https://discord.com/api/v10'
+REQUEST_ERRORS = (discord.HTTPException, aiohttp.ClientError, TimeoutError)
 ROOT = Path(__file__).parent
 KST = timezone(timedelta(hours=9))
 SERVICE_START = datetime(2023, 6, 15, tzinfo=KST)
@@ -351,7 +352,10 @@ async def ready_middleware(request: web.Request, handler):
     """재시작 직후 서버 목록이 비어 있는 동안 틀린 화면 대신 잠시 기다리게 함"""
     if client.is_ready() or request.path.startswith(('/static/', '/health')):
         return await handler(request)
-    response = error_page(request, 503, "몽실봇을 다시 시작하는 중", "몇 초 뒤 새로고침해주세요.")
+    if wants_json(request):
+        response = web.json_response({'error': "몽실봇을 다시 시작하는 중입니다. 몇 초 뒤 다시 시도해주세요."}, status=503)
+    else:
+        response = error_page(request, 503, "몽실봇을 다시 시작하는 중", "몇 초 뒤 새로고침해주세요.")
     response.headers['Retry-After'] = '5'
     return response
 
@@ -389,8 +393,15 @@ async def error_middleware(request: web.Request, handler):
         return error_page(request, 404, "페이지를 찾을 수 없습니다", "주소를 확인해주세요.")
     except web.HTTPException:
         raise
+    except REQUEST_ERRORS as e:
+        logger.warning(f"대시보드 디스코드 요청 실패: {request.method} {request.path} {type(e).__name__} {getattr(e, 'status', '')}")
+        if wants_json(request):
+            return web.json_response({'error': "디스코드 응답이 늦어지고 있습니다. 잠시 뒤 다시 시도해주세요."}, status=503)
+        return error_page(request, 503, "디스코드 응답이 늦어지고 있습니다", "잠시 뒤 새로고침해주세요.")
     except Exception:
         logger.error(f"대시보드 처리 오류: {request.method} {request.path}", exc_info=True)
+        if wants_json(request):
+            return web.json_response({'error': "오류가 발생했습니다. 잠시 후 다시 시도해주세요."}, status=500)
         return error_page(request, 500, "오류가 발생했습니다", "잠시 후 다시 시도해주세요.")
 
 
@@ -461,7 +472,7 @@ async def user_guilds(request: web.Request) -> list[dict]:
     try:
         return await fetch_guilds(session)
     except SessionExpired:
-        raise web.HTTPFound('/login?' + urlencode({'next': request.path}))
+        raise web.HTTPUnauthorized()
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         if cached and age < FALLBACK_TTL:
             logger.warning(f"서버 목록 갱신 실패, 캐시 사용: {type(e).__name__}")
@@ -656,6 +667,12 @@ async def servers(request: web.Request):
     return render(request, 'servers.html', joined=joined, others=others, rail=joined)
 
 
+def require_manager(member: discord.Member) -> None:
+    perms = member.guild_permissions
+    if not (perms.administrator or perms.manage_guild):
+        raise web.HTTPForbidden(text='권한 없음')
+
+
 async def verify_manager(request: web.Request, guild: discord.Guild) -> discord.Member | None:
     """설정 저장 직전에 봇 토큰으로 권한을 다시 확인. 서버 목록 캐시가 늦게 갱신돼도 권한을 잃은 유저의 저장은 거부됨.
     소유자는 조회 없이 None을 반환"""
@@ -666,9 +683,7 @@ async def verify_manager(request: web.Request, guild: discord.Guild) -> discord.
         member = await guild.fetch_member(user_id)
     except discord.NotFound:
         raise web.HTTPForbidden(text='권한 없음')
-    perms = member.guild_permissions
-    if not (perms.administrator or perms.manage_guild):
-        raise web.HTTPForbidden(text='권한 없음')
+    require_manager(member)
     return member
 
 
@@ -827,9 +842,9 @@ async def server_detail(request: web.Request):
         viewer = None if guild.owner_id == uid else guild.get_member(uid) or await guild.fetch_member(uid)
     except discord.NotFound:
         raise web.HTTPNotFound()
-    except discord.HTTPException:
-        # 권한을 모르는 채로 소유자처럼 전부 보여 주지 않음
-        return error_page(request, 503, "디스코드 응답이 늦어지고 있습니다", "잠시 뒤 새로고침해주세요.")
+    if viewer:
+        # 로그인 유저의 서버 목록 캐시는 권한을 잃은 뒤에도 한동안 남음
+        require_manager(viewer)
     extra = await guild_counts(guild)
     perms = guild.me.guild_permissions
     info = {
@@ -1100,7 +1115,14 @@ async def admin(request: web.Request):
 
 def document(name: str):
     async def handler(request: web.Request):
-        return render(request, name, rail=await rail(request))
+        # 로그인 만료나 디스코드 장애 때도 약관과 처리방침은 서버 줄 없이 표시
+        try:
+            items = await rail(request)
+        except web.HTTPUnauthorized:
+            request['session'] = items = None
+        except REQUEST_ERRORS:
+            items = None
+        return render(request, name, rail=items)
     return handler
 
 

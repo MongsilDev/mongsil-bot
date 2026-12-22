@@ -103,9 +103,12 @@ for (const box of document.querySelectorAll('[data-text]')) {
   });
   save.addEventListener('click', async () => {
     save.disabled = true;
+    const sent = area.value;
     try {
-      await send(settingsUrl, { key: box.dataset.text, value: area.value });
-      saved = area.value;
+      await send(settingsUrl, { key: box.dataset.text, value: sent });
+      saved = sent;
+      // 저장하는 동안 고친 내용이 있으면 버튼을 다시 활성화
+      save.disabled = area.value === saved;
       showState(box, '저장됨');
     } catch (e) {
       save.disabled = false;
@@ -127,17 +130,25 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
   const refresh = () => {
     const n = chosen().length;
     count.textContent = n ? `선택한 채널 ${n}개` : '채널을 선택해주세요';
-    save.disabled = !n || (mode() === saved.mode && chosen().join() === saved.channels);
+    save.disabled = busy || !n || (mode() === saved.mode && chosen().join() === saved.channels);
   };
 
+  let busy = false;
+  let again = false;
+  // 저장하는 동안 방식을 바꾸면 끝난 뒤 한 번 더 보냄. 나란히 보내면 먼저 고른 값이 나중에 저장될 수 있음
   const commit = async () => {
     save.disabled = true;
+    again = busy;
+    if (busy) return;
+    busy = true;
     showState(scope, '');
+    const sent = { mode: mode(), channels: chosen() };
     try {
-      await send(settingsUrl, { key: scope.dataset.scope, value: { mode: mode(), channels: chosen() } });
-      saved = { mode: mode(), channels: chosen().join() };
+      await send(settingsUrl, { key: scope.dataset.scope, value: sent });
+      saved = { mode: sent.mode, channels: sent.channels.join() };
       showState(scope, '저장됨');
     } catch (e) {
+      again = false;
       // 화면이 저장된 값과 다르게 남지 않게 되돌림
       const keep = saved.channels.split(',');
       for (const r of radios) r.checked = r.value === saved.mode;
@@ -145,7 +156,9 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
       picker.hidden = saved.mode === 'all';
       showState(scope, failText(e), 'error');
     }
+    busy = false;
     refresh();
+    if (again) commit();
   };
 
   for (const radio of radios) {

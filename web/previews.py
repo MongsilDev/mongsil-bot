@@ -11,6 +11,7 @@ from web.discord_render import images, render_view
 logger = get_logger('미리보기')
 
 REFRESH_SECONDS = 1800
+RETRY_SECONDS = 300
 
 # 명령어 이름별 입력 표시와 렌더 결과
 previews: dict[str, dict] = {}
@@ -19,7 +20,8 @@ live: dict = {}
 updated_at = 0.0
 
 
-async def _build(client) -> None:
+async def _build(client) -> bool:
+    """시즌을 조회하지 못하면 그리지 않고 False"""
     from commands.concurrent import concurrent_data, create_concurrent_layout, get_current_player_count
     from commands.info import create_bot_info_layout
     from commands.playtime import create_playtime_layout, get_playtime_info
@@ -48,7 +50,7 @@ async def _build(client) -> None:
 
     season = await get_ranked_season()
     if not season:
-        return
+        return False
     season_id, season_name = season
     top = labs_cut.top(season_id) or []
     leader = top[0]['nickname'] if top else None
@@ -126,6 +128,7 @@ async def _build(client) -> None:
         ('고양이', animal('https://api.thecatapi.com/v1/images/search', '고양이')),
     ]:
         await attempt(name, make)
+    return True
 
 
 async def refresh_loop(client) -> None:
@@ -133,13 +136,17 @@ async def refresh_loop(client) -> None:
     await client.wait_until_ready()
     while True:
         started = time.monotonic()
+        built = False
         try:
-            await _build(client)
-            updated_at = time.time()
-            used = ''.join(p['html'] for p in previews.values())
-            for key in [k for k in images if k not in used]:
-                del images[key]
-            logger.info(f"미리보기 갱신 {len(previews)}개, {time.monotonic() - started:.1f}초")
+            built = await _build(client)
+            if built:
+                updated_at = time.time()
+                used = ''.join(p['html'] for p in previews.values())
+                for key in [k for k in images if k not in used]:
+                    del images[key]
+                logger.info(f"미리보기 갱신 {len(previews)}개, {time.monotonic() - started:.1f}초")
+            else:
+                logger.warning("미리보기 갱신 실패: 시즌 조회 실패")
         except Exception:
             logger.error("미리보기 갱신 실패", exc_info=True)
-        await asyncio.sleep(REFRESH_SECONDS)
+        await asyncio.sleep(REFRESH_SECONDS if built else RETRY_SECONDS)
