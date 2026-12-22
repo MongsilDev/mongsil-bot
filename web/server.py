@@ -563,7 +563,7 @@ async def callback(request: web.Request):
         (session_key(sid), int(user['id']), user.get('global_name') or user['username'], user.get('avatar'),
          token['access_token'], secrets.token_urlsafe(24), expires),
     )
-    logger.info(f"대시보드 로그인: {user['username']} ({user['id']})")
+    logger.info("대시보드 로그인")
 
     response = web.HTTPFound(nxt or '/servers')
     response.set_cookie(SESSION_COOKIE, sid, max_age=expires - int(time.time()), **cookie_opts())
@@ -935,7 +935,7 @@ async def toggle_zoom(request: web.Request):
         return web.json_response({'enabled': not enable, 'error': "저장하지 못했습니다. 잠시 후 다시 시도해주세요."}, status=500)
     if not enable:
         schedule_webhook_removal(guild)
-    logger.info(f"대시보드 설정 변경: {guild.name} ({guild.id}) 이모지 확대 {'켬' if enable else '끔'}")
+    logger.info(f"대시보드 설정 변경: {guild.id} 이모지 확대 {'켬' if enable else '끔'}")
     entry = record_change(request, guild, f"이모지 확대: {'켬' if enable else '끔'}")
     return web.json_response({'enabled': enable, 'entry': entry})
 
@@ -1037,7 +1037,7 @@ async def save_setting(request: web.Request):
         return web.json_response({'ok': True})
     if not all(guild_settings.put(guild.id, k, v) for k, v in changes):
         return refuse("저장하지 못했습니다. 잠시 후 다시 시도해주세요.", 500)
-    logger.info(f"대시보드 설정 변경: {guild.name} ({guild.id}) {text}")
+    logger.info(f"대시보드 설정 변경: {guild.id} {text}")
     if key in guild_settings.MEMBER_KEYS and (cog := client.get_cog('Members')):
         cog.refresh(guild)
     return web.json_response({'ok': True, 'entry': record_change(request, guild, text)})

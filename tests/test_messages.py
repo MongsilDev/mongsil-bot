@@ -279,6 +279,16 @@ class OnMessageTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ch.deleted, [])
         self.assertEqual(t._pending, {})
 
+    async def test_expired_file_is_dropped(self):
+        with mock.patch.object(t.time, 'monotonic', return_value=1000):
+            t.keep_file(90, 101, 600, 43, '가', 'c.csv', b'a,b')
+        with mock.patch.object(t.time, 'monotonic', return_value=1000 + t.RELAY_KEEP_SECONDS):
+            t.drop_expired_files()
+            self.assertIn(90, t._kept)
+        with mock.patch.object(t.time, 'monotonic', return_value=1001 + t.RELAY_KEEP_SECONDS):
+            t.drop_expired_files()
+        self.assertEqual(t._kept, {})
+
     async def test_keep_during_retry_still_deletes(self):
         t.copy_set(101, 1, CODE, 'A')
         message = csv_message(self.ch, attachments=[attachment(77), attachment(78, 'b.csv')])

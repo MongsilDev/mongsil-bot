@@ -16,8 +16,9 @@ from utils.layouts import create_error_layout, elapsed_ms
 from utils.logging_config import get_logger
 from utils.api_client import api_client
 from utils.character_names import refresh_character_names
-from utils import app_emojis, guild_settings, loop_watch
-from utils.usage_db import TIMING_COLS, prune, record_command, record_guild_event
+from utils import app_emojis, guild_settings, join_roles, loop_watch
+from utils.log_retention import prune_log
+from utils.usage_db import KEEP_SECONDS, TIMING_COLS, prune, record_command, record_guild_event
 
 logger = get_logger(__name__)
 
@@ -171,6 +172,8 @@ class ERClient(commands.Bot):
     @tasks.loop(hours=24)
     async def prune_records(self):
         prune()
+        join_roles.expire()
+        await asyncio.to_thread(prune_log, KEEP_SECONDS)
 
     @prune_records.before_loop
     async def _before_prune_records(self):
@@ -218,12 +221,12 @@ class ERClient(commands.Bot):
 
     async def on_guild_join(self, guild):
         """봇이 새 서버에 참가했을 때 호출됩니다."""
-        logger.info(f"서버 참가: {guild.name} (ID: {guild.id}, 멤버: {guild.member_count})")
+        logger.info(f"서버 참가: {guild.id}, 멤버 {guild.member_count}명")
         record_guild_event(guild.id, guild.name, guild.member_count, 'join')
 
     async def on_guild_remove(self, guild):
         """봇이 서버에서 제거되었을 때 호출됩니다."""
-        logger.info(f"서버 제거: {guild.name} (ID: {guild.id})")
+        logger.info(f"서버 제거: {guild.id}")
         record_guild_event(guild.id, guild.name, guild.member_count, 'leave')
 
     async def on_app_command_completion(self, interaction: discord.Interaction, command):

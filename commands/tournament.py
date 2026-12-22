@@ -766,18 +766,22 @@ _pending: Dict[int, set] = {}
 _relaying: set = set()
 
 
-def keep_file(key: int, channel_id: int, message_id: int, author_id: int, author_name: str, file_name: str,
-              data: bytes) -> None:
-    """다시 보내기용 파일 바이트. RELAY_KEEP_SECONDS 동안 메모리에만"""
+def drop_expired_files() -> None:
     now = time.monotonic()
     for k in [k for k, v in _kept.items() if v[0] < now]:
         del _kept[k]
+
+
+def keep_file(key: int, channel_id: int, message_id: int, author_id: int, author_name: str, file_name: str,
+              data: bytes) -> None:
+    """다시 보내기용 파일 바이트. RELAY_KEEP_SECONDS 동안 메모리에만"""
+    drop_expired_files()
     while len(_kept) >= RELAY_KEEP_MAX:
         del _kept[next(iter(_kept))]
     # 보관이 끝난 첨부가 있는 메시지는 다시 모두 반영될 수 없음
     for mid in [m for m, keys in _pending.items() if not keys <= _kept.keys() | _relaying]:
         del _pending[mid]
-    _kept[key] = (now + RELAY_KEEP_SECONDS, channel_id, message_id, author_id, author_name, file_name, data)
+    _kept[key] = (time.monotonic() + RELAY_KEEP_SECONDS, channel_id, message_id, author_id, author_name, file_name, data)
 
 
 def retry_view(key: int) -> ui.LayoutView:
@@ -1290,6 +1294,7 @@ class Tournament(commands.Cog):
 
     @tasks.loop(seconds=LINKS_SECONDS)
     async def links_loop(self):
+        drop_expired_files()
         try:
             await self.sync_all()
         except Exception:
