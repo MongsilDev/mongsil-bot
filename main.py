@@ -3,13 +3,14 @@ from client import ERClient
 from datetime import datetime
 
 import os
+import sys
 
 import sentry_sdk
 
 from utils.config import config  # import 시점에 load_dotenv()가 실행된다
 from utils.errors import is_transient, redact_secrets
 from utils.logging_config import setup_logging, get_logger
-from utils.emoji_zoom import process_emoji_zoom, cleanup_emoji_zoom_cache, schedule_webhook_warmup
+from utils.emoji_zoom import process_emoji_zoom, schedule_webhook_warmup
 
 # 장애 추적. config import로 .env가 로드된 뒤여야 DSN 값을 읽을 수 있음
 # DSN이 비어 있으면 transport가 없어 어디로도 전송되지 않는다.
@@ -89,7 +90,7 @@ sentry_sdk.init(
 
 # 로깅 설정
 # 컨테이너에서는 supervisor가 stdout을 저장하므로 파일 로그는 LOG_FILE을 줄 때만
-setup_logging(level="INFO", log_file=os.getenv("LOG_FILE"))
+setup_logging(os.getenv("LOG_FILE"))
 logger = get_logger()
 
 # Initialize bot
@@ -98,7 +99,6 @@ logger = get_logger()
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
-intents.presences = False
 
 # 음성 기능을 쓰지 않아 PyNaCl, davey 미설치 경고를 끔
 discord.VoiceClient.warn_nacl = False
@@ -112,7 +112,6 @@ async def on_ready():
     """봇이 준비되었을 때 실행됩니다. 재연결 시에도 다시 불린다."""
     if client.start_time is None:
         client.start_time = datetime.now()
-        await cleanup_emoji_zoom_cache()
         schedule_webhook_warmup(client)
 
     logger.info(f"{client.user} 온라인")
@@ -131,9 +130,6 @@ if __name__ == "__main__":
     try:
         # log_handler 기본값은 루트 로거를 덮어쓰므로 자체 설정을 유지한다
         client.run(config.bot_token, log_handler=None)
-    except KeyboardInterrupt:
-        logger.warning("사용자 중단")
     except Exception as e:
         logger.error(f"봇 실행 실패: {e}", exc_info=True)
-        import sys
         sys.exit(1)
