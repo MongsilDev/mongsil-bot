@@ -1152,15 +1152,6 @@ async def health(request: web.Request):
                              status=200 if ok else 503)
 
 
-async def api_cut(request: web.Request):
-    """labs.mongsil.dev 이터컷 예측 페이지용 JSON. labs 정각 회차가 쓴 cut.json을 그대로 줌"""
-    from utils import labs_cut
-    data = labs_cut.raw()
-    if not data:
-        return web.json_response({'error': 'unavailable'}, status=503)
-    return web.json_response(data, headers={'Cache-Control': 'public, max-age=300'})
-
-
 def bot_token_ok(request: web.Request) -> bool:
     """Labs가 부르는 경로. 토큰이 없거나 틀리면 주소가 없는 것처럼 404"""
     token = os.getenv('LABS_BOT_TOKEN') or ''
@@ -1340,7 +1331,6 @@ async def start_dashboard(bot: discord.Client) -> web.AppRunner:
     app.router.add_get('/privacy-policy', redirect_to('/privacy'))
     app.router.add_get('/speculation.json', speculation)
     app.router.add_get('/health', health)
-    app.router.add_get('/api/cut', api_cut)
     app.router.add_get('/api/tier', api_tier)
     app.router.add_get('/api/t/channels', api_tournament_channels)
     app.router.add_post('/api/t/changed', api_tournament_changed)

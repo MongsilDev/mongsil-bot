@@ -41,11 +41,6 @@ def read(path: str) -> Optional[dict]:
     return data
 
 
-def raw() -> Optional[dict]:
-    """/api/cut이 그대로 내보내는 cut.json"""
-    return read(CUT)
-
-
 def cut(season_id: Optional[int]) -> Optional[dict]:
     data = read(CUT)
     return data if data and season_id and data.get('season', {}).get('id') == season_id else None
