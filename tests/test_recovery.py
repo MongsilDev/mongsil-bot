@@ -1,6 +1,7 @@
 """
 장애가 지나간 뒤 이어서 처리하는지
 """
+import asyncio
 import unittest
 from datetime import date
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ import discord
 import client as bot
 from commands import playtime, ranking
 from utils import accounts, api_client, app_emojis, guild_settings
-from utils.errors import APIError, NotFoundError
+from utils.errors import APIError, NotFoundError, ValidationError
 
 
 class LinkNoticeTest(unittest.IsolatedAsyncioTestCase):
@@ -94,6 +95,7 @@ class LabsRequestTest(unittest.IsolatedAsyncioTestCase):
         board_of = lambda: t.fetch_board(CODE, 'B')
         for call, status, error, text in (
                 (links, 403, t.ValidationError, t.LINK_FORBIDDEN), (board_of, 403, t.ServiceDownError, t.DOWN),
+                (links, 409, t.ValidationError, t.LINK_TAKEN),
                 (links, 404, NotFoundError, t.GONE), (board_of, 404, NotFoundError, t.GONE),
                 (links, 400, t.ValidationError, t.no_group('B')), (board_of, 400, t.ValidationError, t.no_group('B')),
                 (links, 500, t.ServiceDownError, t.DOWN), (links, 204, t.ServiceDownError, t.DOWN)):
@@ -119,6 +121,14 @@ class LabsRequestTest(unittest.IsolatedAsyncioTestCase):
         self.labs(200, {'links': None})
         with self.assertRaises(t.ServiceDownError):
             await t.fetch_links(CODE)
+
+    async def test_relay_stops_at_rate_limit(self):
+        for status, calls in ((429, 1), (500, 3)):
+            self.labs(status)
+            self.session.post = self.session.request
+            with mock.patch.object(t, 'RELAY_RETRY', (0, 0)):
+                self.assertIsNone(await t.relay(1, 2, '이름', 'a.csv', b'x'))
+            self.assertEqual(self.session.request.call_count, calls)
 
 
 class AppEmojiTest(unittest.IsolatedAsyncioTestCase):
@@ -185,6 +195,15 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(APIError):
             await playtime._fetch_games(fake, 'uid', date(2026, 12, 1))
 
+    async def test_button_shares_command_interval(self):
+        playtime._button_lookups._cache.clear()
+        press = lambda user: playtime.check_button_lookup(SimpleNamespace(user=SimpleNamespace(id=user)))
+        press(5)
+        press(5)
+        with self.assertRaises(ValidationError):
+            press(5)
+        press(6)
+
 
 class GuildRankingTest(unittest.IsolatedAsyncioTestCase):
     async def rows(self, broken):
@@ -210,6 +229,28 @@ class GuildRankingTest(unittest.IsolatedAsyncioTestCase):
         ranking._guild_ranking_cache.clear()
         with self.assertRaises(APIError):
             await self.rows(dict.fromkeys('ab', APIError('x', 'x')))
+
+    async def test_clicks_share_one_computation(self):
+        ranking._guild_ranking_cache.clear()
+        gate = asyncio.Event()
+
+        async def slow(*_):
+            await gate.wait()
+            return [('x',)], False
+        guild = SimpleNamespace(id=9)
+        with mock.patch.object(ranking, '_guild_ranking', mock.Mock(side_effect=slow)) as compute:
+            clicks = [asyncio.create_task(ranking.guild_ranking(None, guild, 1)) for _ in range(5)]
+            await asyncio.sleep(0)
+            clicks[0].cancel()
+            await asyncio.sleep(0)
+            gate.set()
+            self.assertEqual(await asyncio.gather(*clicks[1:]), [([('x',)], False)] * 4)
+            self.assertEqual(compute.call_count, 1)
+            await asyncio.sleep(0)
+            await ranking.guild_ranking(None, guild, 1)
+            self.assertEqual(compute.call_count, 2)
+        await asyncio.sleep(0)
+        self.assertEqual(ranking._guild_ranking_running, {})
 
     async def test_members_without_record_are_not_failures(self):
         ranking._guild_ranking_cache.clear()

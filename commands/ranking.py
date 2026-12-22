@@ -66,15 +66,20 @@ GUILD_RANKS = 20
 
 
 _guild_ranking_cache: Dict[tuple, tuple] = {}
+_guild_ranking_running: Dict[tuple, asyncio.Task] = {}
 
 
 async def guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[tuple], bool]:
-    """/계정으로 등록한 이 서버 멤버의 RP 순. 버튼 반복에 대비해 서버별 5분 캐시"""
+    """/계정으로 등록한 이 서버 멤버의 RP 순. 버튼 반복에 대비해 서버별 5분 캐시, 계산 중이면 그 결과를 같이 기다림"""
     key = (guild.id, season_id)
     cached = _guild_ranking_cache.get(key)
     if cached and time.monotonic() - cached[0] < 300:
         return cached[1], True
-    rows, complete = await _guild_ranking(client, guild, season_id)
+    task = _guild_ranking_running.get(key)
+    if task is None:
+        task = _guild_ranking_running[key] = asyncio.create_task(_guild_ranking(client, guild, season_id))
+        task.add_done_callback(lambda _: _guild_ranking_running.pop(key, None))
+    rows, complete = await asyncio.shield(task)
     if complete:
         _guild_ranking_cache[key] = (time.monotonic(), rows)
     return rows, complete

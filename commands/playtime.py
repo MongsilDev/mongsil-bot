@@ -1,3 +1,4 @@
+import math
 from collections import OrderedDict
 from urllib.parse import quote
 
@@ -10,7 +11,7 @@ from discord import app_commands, ui
 from discord.ext import commands
 from utils.config import config
 from utils.layouts import send_card
-from utils.errors import APIError, handle_errors, InvalidUidError, NotFoundError
+from utils.errors import APIError, handle_errors, InvalidUidError, NotFoundError, ValidationError
 from utils.logging_config import get_logger
 from utils.emojis import EMOJIS
 from commands import account
@@ -19,6 +20,16 @@ from utils import accounts, visual
 logger = get_logger('플탐')
 
 KST = ZoneInfo('Asia/Seoul')
+
+# 조회 한 번에 bser를 최대 30쪽 부름. 명령과 /랭크의 플탐 버튼에 같은 간격
+LOOKUPS = (2, 30)
+_button_lookups = commands.CooldownMapping.from_cooldown(*LOOKUPS, lambda interaction: interaction.user.id)
+
+
+def check_button_lookup(interaction: discord.Interaction) -> None:
+    wait = _button_lookups.update_rate_limit(interaction)
+    if wait:
+        raise ValidationError("플탐 버튼 반복", f"플레이 타임을 너무 자주 조회했습니다.\n{math.ceil(wait)}초 뒤에 다시 시도해주세요.")
 
 class GameStats(NamedTuple):
     """게임 통계 정보를 저장하는 네임드 튜플"""
@@ -302,8 +313,7 @@ class Playtime(commands.Cog):
 
     @app_commands.command(name="플탐", description="최근 7일 플레이 타임")
     @app_commands.describe(닉네임="이터널 리턴 닉네임, 비우면 내 닉네임")
-    # 조회 한 번에 bser를 최대 30쪽 부름
-    @app_commands.checks.cooldown(2, 30)
+    @app_commands.checks.cooldown(*LOOKUPS)
     @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def playtime(self, interaction: discord.Interaction,
                        닉네임: Optional[str] = None):

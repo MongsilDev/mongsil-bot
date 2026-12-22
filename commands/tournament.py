@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+from collections import Counter
 from typing import Dict, List, Optional, Tuple
 
 import aiohttp
@@ -89,11 +90,15 @@ RELAY_MAX_BYTES = 200 * 1024
 RELAY_RETRY = (1, 3)
 RELAY_KEEP_SECONDS = 600
 RELAY_KEEP_MAX = 200
+# 연결된 채널에서는 누구나 파일을 올릴 수 있고 Labs의 분당 한도는 모든 서버가 같이 씀
+RELAY_PER_MINUTE = 60
 ACTOR_NAME_MAX = 32
 NOT_CSV = "게임 결과 CSV가 아닙니다.\n게임 결과 CSV 파일을 올려주세요."
 LINK_FORBIDDEN = "이 대회의 개최자나 운영자만 채널을 연결할 수 있습니다."
+LINK_TAKEN = "이 채널은 진행 중인 다른 대회에 연결되어 있습니다.\n그 대회의 운영자가 연결을 해제하면 다시 연결할 수 있습니다."
 DOWNLOAD_FAILED = "파일을 받지 못했습니다.\n같은 파일을 이 채널에 다시 올려주세요."
 KEEP_EXPIRED = "보관한 파일이 없어 다시 보낼 수 없습니다.\n같은 파일을 이 채널에 다시 올려주세요."
+RELAY_LIMIT = f"결과 파일은 1분에 {RELAY_PER_MINUTE}개까지 보낼 수 있습니다.\n잠시 후 다시 올려주세요."
 RELAY_DOWN = "Labs에 연결하지 못했습니다.\n잠시 후 다시 눌러주세요."
 RELAY_STATUSES = ('added', 'duplicate', 'ended', 'invalid', 'unlinked')
 
@@ -132,6 +137,8 @@ async def _labs(method: str, path: str, code: str, group: Optional[str] = None, 
                 raise ValidationError(f"권한 없음 {code}", forbidden)
             if r.status == 404:
                 raise NotFoundError(f"대회 없음 {code}", GONE)
+            if r.status == 409:
+                raise ValidationError(f"다른 대회가 쓰는 채널 {code}", LINK_TAKEN)
             if r.status == 400:
                 raise ValidationError(f"없는 조 {code} {group}", no_group(group))
             if r.status != 200:
@@ -224,7 +231,25 @@ async def relay(channel_id: int, actor: int, actor_name: str, file_name: str, da
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             reason = type(e).__name__
         logger.warning(f"결과 전달 Labs 오류: {reason}")
+        if reason == "응답 429":
+            break
     return None
+
+
+_relay_count: Counter = Counter()
+_relay_minute = 0
+
+
+def relay_over(channel_id: int, actor: int) -> int:
+    """이번 1분에 사람이나 채널의 한도를 넘긴 파일 수. 0이면 보냄"""
+    global _relay_minute
+    minute = int(time.monotonic() // 60)
+    if minute != _relay_minute:
+        _relay_minute = minute
+        _relay_count.clear()
+    keys = (('user', actor), ('channel', channel_id))
+    _relay_count.update(keys)
+    return max(0, max(_relay_count[k] for k in keys) - RELAY_PER_MINUTE)
 
 
 _mine: Dict[int, Tuple[float, list]] = {}
@@ -725,6 +750,13 @@ def retry_view(key: int) -> ui.LayoutView:
 
 def log_result(r: dict) -> None:
     logger.info(f"결과 전달 {r.get('code') or '-'} {r.get('group') or '-'} {r['status']}")
+
+
+async def reply_to(message: discord.Message, view: ui.LayoutView) -> None:
+    """올린 메시지에 답장. 거절된 요청이 쌓이면 Discord가 봇 서버의 IP 주소를 막으므로 권한이 없으면 보내지 않음"""
+    missing = missing_perms(message.channel.permissions_for(message.guild.me), isinstance(message.channel, discord.Thread))
+    if not {'메시지 보내기', '메시지 기록 보기'} & set(missing):
+        await message.reply(view=view, mention_author=False)
 
 
 async def delete_quietly(message) -> None:
@@ -1258,7 +1290,7 @@ class Tournament(commands.Cog):
             except DISCORD_ERRORS as e:
                 logger.warning(f"결과 파일 내려받기 실패: {type(e).__name__}")
                 try:
-                    await message.reply(view=create_error_layout(DOWNLOAD_FAILED), mention_author=False)
+                    await reply_to(message, create_error_layout(DOWNLOAD_FAILED))
                 except DISCORD_ERRORS:
                     pass
         before = self.posted_before(message.channel.id)
@@ -1291,7 +1323,7 @@ class Tournament(commands.Cog):
             _pending.pop(message.id, None)
             for r in added:
                 try:
-                    await message.reply(view=result_view(r), mention_author=False)
+                    await reply_to(message, result_view(r))
                 except DISCORD_ERRORS as e:
                     logger.warning(f"결과 전달 답장 실패: {type(e).__name__}: {e}")
             return
@@ -1301,26 +1333,28 @@ class Tournament(commands.Cog):
     async def relay_one(self, message: discord.Message, a: discord.Attachment,
                         data: Optional[bytes]) -> Optional[dict]:
         """첨부 하나를 Labs로 보내고 relay 응답을 돌려줌. 반영되지 않았으면 이유를 답장"""
-        def reply(view, **kwargs):
-            return message.reply(view=view, mention_author=False, **kwargs)
-
+        over = relay_over(message.channel.id, message.author.id)
+        if over:
+            if over == 1:
+                await reply_to(message, create_error_layout(RELAY_LIMIT))
+            return None
         if data is None:
-            await reply(create_error_layout(NOT_CSV))
+            await reply_to(message, create_error_layout(NOT_CSV))
             return None
         name = message.author.display_name[:ACTOR_NAME_MAX]
         r = await relay(message.channel.id, message.author.id, name, a.filename, data)
         if r is None:
             keep_file(a.id, message.channel.id, message.id, message.author.id, name, a.filename, data)
-            await reply(retry_view(a.id))
+            await reply_to(message, retry_view(a.id))
             return None
         log_result(r)
         status = r['status']
         if status == 'unlinked':
             await self.relay_unlinked(message.channel.id)
         elif status == 'invalid':
-            await reply(create_error_layout(NOT_CSV))
+            await reply_to(message, create_error_layout(NOT_CSV))
         elif status != 'added':
-            await reply(result_view(r))
+            await reply_to(message, result_view(r))
         return r
 
     # /대회

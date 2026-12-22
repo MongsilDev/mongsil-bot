@@ -198,7 +198,8 @@ class RankView(CooldownLayoutView):
 
     @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show_playtime(self, interaction: discord.Interaction):
-        from commands.playtime import build_playtime_view
+        from commands.playtime import build_playtime_view, check_button_lookup
+        check_button_lookup(interaction)
         await send_card(interaction, "플레이 타임 조회 중", lambda: build_playtime_view(self.client, self.nickname, self.uid))
 
 

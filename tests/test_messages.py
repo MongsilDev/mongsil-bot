@@ -147,6 +147,37 @@ class OnMessageTest(unittest.IsolatedAsyncioTestCase):
         view = message.reply.call_args.kwargs['view']
         self.assertTrue(any(isinstance(i, t.RelayRetryButton) for i in view.walk_children()))
 
+    async def test_no_reply_without_permission(self):
+        t.copy_set(101, 1, CODE, 'A')
+        for missing in ('send_messages', 'read_message_history'):
+            self.ch.perms = discord.Permissions.all()
+            self.ch.perms.update(**{missing: False})
+            message = csv_message(self.ch)
+            message.attachments[0].size = t.RELAY_MAX_BYTES + 1
+            await self.cog.on_message(message)
+            message.reply.assert_not_called()
+            # 답장할 수 없어도 결과는 Labs에 반영
+            message = csv_message(self.ch)
+            with self.labs({'status': 'invalid'}):
+                await self.cog.on_message(message)
+                t.relay.assert_awaited_once()
+            message.reply.assert_not_called()
+
+    async def test_relay_limit_per_minute(self):
+        t.copy_set(101, 1, CODE, 'A')
+        clock = SimpleNamespace(monotonic=mock.Mock(return_value=6000.0))
+        with mock.patch.object(t, 'time', clock), \
+                mock.patch.object(t, 'relay', mock.AsyncMock(return_value={'status': 'unlinked'})) as relay, \
+                mock.patch.object(self.cog, 'relay_unlinked', mock.AsyncMock()):
+            many = csv_message(self.ch, attachments=[attachment(n) for n in range(t.RELAY_PER_MINUTE + 5)])
+            await self.cog.on_message(many)
+            self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE)
+            many.reply.assert_awaited_once()
+            self.assertEqual(text_of(many.reply.call_args.kwargs['view']), t.RELAY_LIMIT)
+            clock.monotonic.return_value += 60
+            await self.cog.on_message(csv_message(self.ch))
+            self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE + 1)
+
     async def test_added_posts_image_then_deletes(self):
         t.copy_set(101, 1, CODE, 'A')
         message = csv_message(self.ch)
