@@ -118,16 +118,20 @@ def parse_target(text: str) -> Optional[Tuple[str, Optional[str]]]:
     return (code, None) if CODE.match(code) else None
 
 
-async def _labs_get(code: str, path: str, params: dict, group: Optional[str], image: bool = False):
+async def _labs(method: str, path: str, code: str, group: Optional[str] = None, *, params: Optional[dict] = None,
+                body: Optional[dict] = None, image: bool = False, forbidden: Optional[str] = None):
+    """Labs 봇 API 요청. 바뀐 게 없으면 UNCHANGED. forbidden은 403 때 보여 줄 문구, 없으면 연결 실패로 처리"""
     token = os.getenv('LABS_BOT_TOKEN')
     if not token:
         raise ServiceDownError("LABS_BOT_TOKEN 없음", DOWN)
     session = await api_client.get_session()
     try:
-        async with session.get(f"{API}/t/{code}{path}", params=params, headers={'x-bot-token': token},
-                               timeout=aiohttp.ClientTimeout(total=8)) as r:
+        async with session.request(method, f"{API}{path}", params=params, json=body, headers={'x-bot-token': token},
+                                   timeout=aiohttp.ClientTimeout(total=8)) as r:
             if r.status == 204:
                 return UNCHANGED
+            if r.status == 403 and forbidden:
+                raise ValidationError(f"권한 없음 {code}", forbidden)
             if r.status == 404:
                 raise NotFoundError(f"대회 없음 {code}", GONE)
             if r.status == 400:
@@ -143,12 +147,12 @@ async def fetch_board(code: str, group: Optional[str] = None, user_id: Optional[
                       since: Optional[int] = None):
     """Labs가 계산한 조 순위. 바뀐 게 없으면 UNCHANGED"""
     params = {k: str(v) for k, v in (('group', group), ('user', user_id), ('since', since)) if v}
-    return await _labs_get(code, '', params, group)
+    return await _labs('GET', f"/t/{code}", code, group, params=params)
 
 
 async def fetch_image(code: str, group: str) -> bytes:
     """Labs가 그린 조 순위 PNG"""
-    return await _labs_get(code, '/image', {'group': group}, group, image=True)
+    return await _labs('GET', f"/t/{code}/image", code, group, params={'group': group}, image=True)
 
 
 async def host_name(b: dict, guild: Optional[discord.Guild]) -> str:
@@ -173,32 +177,16 @@ async def fetch_info_image(b: dict, guild: Optional[discord.Guild]) -> bytes:
     params = {'group': b['group'], 'info': '1'}
     if name := await host_name(b, guild):
         params['host'] = name
-    return await _labs_get(b['code'], '/image', params, b['group'], image=True)
+    return await _labs('GET', f"/t/{b['code']}/image", b['code'], b['group'], params=params, image=True)
 
 
 async def _labs_links(method: str, path: str, code: str, group: Optional[str] = None,
                       body: Optional[dict] = None) -> list:
-    token = os.getenv('LABS_BOT_TOKEN')
-    if not token:
-        raise ServiceDownError("LABS_BOT_TOKEN 없음", DOWN)
-    session = await api_client.get_session()
-    try:
-        async with session.request(method, f"{API}{path}", json=body, headers={'x-bot-token': token},
-                                   timeout=aiohttp.ClientTimeout(total=8)) as r:
-            if r.status == 403:
-                raise ValidationError(f"연결 권한 없음 {code}", LINK_FORBIDDEN)
-            if r.status == 404:
-                raise NotFoundError(f"대회 없음 {code}", GONE)
-            if r.status == 400:
-                raise ValidationError(f"없는 조 {code} {group}", no_group(group))
-            if r.status != 200:
-                raise ServiceDownError(f"Labs 응답 {r.status}", DOWN)
-            links = (await r.json())['links']
-            if not isinstance(links, list):
-                raise TypeError('links')
-            return links
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError) as e:
-        raise ServiceDownError(f"Labs 연결 실패: {type(e).__name__}", DOWN) from e
+    data = await _labs(method, path, code, group, body=body, forbidden=LINK_FORBIDDEN)
+    links = data.get('links') if isinstance(data, dict) else None
+    if not isinstance(links, list):
+        raise ServiceDownError("Labs 연결 목록 형식 이상", DOWN)
+    return links
 
 
 async def put_links(code: str, actor: int, links: list, group: Optional[str] = None) -> list:

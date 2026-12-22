@@ -78,6 +78,49 @@ class CommandChannelTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.check(3, set(), unavailable=True))[0])
 
 
+class LabsRequestTest(unittest.IsolatedAsyncioTestCase):
+    def labs(self, status, data=None):
+        response = SimpleNamespace(status=status, json=mock.AsyncMock(return_value=data),
+                                   read=mock.AsyncMock(return_value=b'png'))
+        got = mock.MagicMock()
+        got.__aenter__ = mock.AsyncMock(return_value=response)
+        got.__aexit__ = mock.AsyncMock(return_value=False)
+        self.session = SimpleNamespace(request=mock.Mock(return_value=got))
+        self.enterContext(mock.patch.dict('os.environ', {'LABS_BOT_TOKEN': 'x'}))
+        self.enterContext(mock.patch.object(t.api_client, 'get_session', mock.AsyncMock(return_value=self.session)))
+
+    async def test_status_becomes_user_message(self):
+        links = lambda: t.put_links(CODE, 7, [], 'B')
+        board_of = lambda: t.fetch_board(CODE, 'B')
+        for call, status, error, text in (
+                (links, 403, t.ValidationError, t.LINK_FORBIDDEN), (board_of, 403, t.ServiceDownError, t.DOWN),
+                (links, 404, NotFoundError, t.GONE), (board_of, 404, NotFoundError, t.GONE),
+                (links, 400, t.ValidationError, t.no_group('B')), (board_of, 400, t.ValidationError, t.no_group('B')),
+                (links, 500, t.ServiceDownError, t.DOWN), (links, 204, t.ServiceDownError, t.DOWN)):
+            with self.subTest(status=status, call=call.__code__.co_names):
+                self.labs(status)
+                with self.assertRaises(error) as caught:
+                    await call()
+                self.assertEqual(caught.exception.user_message, text)
+
+    async def test_requests(self):
+        self.labs(204)
+        self.assertIs(await t.fetch_board(CODE, 'B', since=3), t.UNCHANGED)
+        method, url = self.session.request.call_args.args
+        self.assertEqual((method, url), ('GET', f"{t.API}/t/{CODE}"))
+        self.assertEqual(self.session.request.call_args.kwargs['params'], {'group': 'B', 'since': '3'})
+        self.labs(200)
+        self.assertEqual(await t.fetch_image(CODE, 'B'), b'png')
+        self.assertTrue(self.session.request.call_args.args[1].endswith('/image'))
+        self.labs(200, {'links': [{'group': 'A'}]})
+        self.assertEqual(await t.put_links(CODE, 7, [1]), [{'group': 'A'}])
+        self.assertEqual(self.session.request.call_args.args, ('PUT', f"{t.API}/t/{CODE}/links"))
+        self.assertEqual(self.session.request.call_args.kwargs['json'], {'actor': '7', 'links': [1]})
+        self.labs(200, {'links': None})
+        with self.assertRaises(t.ServiceDownError):
+            await t.fetch_links(CODE)
+
+
 class AppEmojiTest(unittest.IsolatedAsyncioTestCase):
     async def test_no_upload_without_list(self):
         fake = SimpleNamespace(fetch_application_emojis=mock.AsyncMock(side_effect=OSError('끊김')),
