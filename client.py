@@ -88,7 +88,7 @@ class ERClient(commands.Bot):
             top = labs_cut.top(season[0]) if season else None
             if top:
                 probe = await self.api_client.get(f"{config.api_url}/user/nickname",
-                                                  params={'query': top[0]['nickname']}, use_cache=False)
+                                                  params={'query': top[0]['nickname']})
                 alive = bool(probe and probe.get('code') == 200)
         except Exception as e:
             logger.warning(f"닉네임 검색 상태 확인 실패: {type(e).__name__}: {e}")

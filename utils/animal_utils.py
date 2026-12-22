@@ -17,7 +17,7 @@ logger = get_logger('동물유틸')
 async def fetch_animal_image(api_url: str, source_name: str) -> Optional[Dict[str, Any]]:
     """동물 이미지를 API에서 가져옵니다."""
     try:
-        data = await api_client.get(api_url, use_cache=False)
+        data = await api_client.get(api_url)
         if data and isinstance(data, list) and len(data) > 0:
             return data[0]
         return None

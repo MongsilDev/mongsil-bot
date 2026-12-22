@@ -5,8 +5,7 @@ import aiohttp
 import asyncio
 import time
 from contextvars import ContextVar
-from typing import Any, Optional, Dict
-from datetime import datetime, timedelta
+from typing import Any, Optional, Dict, Tuple
 from collections import OrderedDict
 from .config import config
 from .errors import APIError, BotError, redact_secrets
@@ -27,8 +26,8 @@ class OptimizedAPIClient:
 
     def __init__(self):
         self._session: Optional[aiohttp.ClientSession] = None
-        self._cache: OrderedDict[str, Any] = OrderedDict()
-        self._cache_times: OrderedDict[str, datetime] = OrderedDict()
+        # 값은 저장 시각과 응답
+        self._cache: OrderedDict[str, Tuple[float, Any]] = OrderedDict()
         self._max_cache_size = 1000
         self._semaphore = asyncio.Semaphore(10)  # 동시 요청 제한
         
@@ -63,53 +62,27 @@ class OptimizedAPIClient:
             return f"{url}?{param_str}"
         return url
     
-    def _is_cache_valid(self, cache_key: str, ttl: int) -> bool:
-        """캐시가 유효한지 확인합니다."""
-        if cache_key not in self._cache:
-            return False
-
-        cache_time = self._cache_times.get(cache_key)
-        if not cache_time:
-            return False
-
-        return datetime.now() - cache_time < timedelta(seconds=ttl)
-    
     def uncache(self, url: str, params: Optional[Dict] = None):
         """특정 요청의 캐시를 지운다. 부정 응답을 장기 캐시하지 않기 위한 용도."""
-        cache_key = self._get_cache_key(url, params)
-        self._cache.pop(cache_key, None)
-        self._cache_times.pop(cache_key, None)
+        self._cache.pop(self._get_cache_key(url, params), None)
 
     def _set_cache(self, cache_key: str, data: Any):
         """캐시를 설정합니다. (LRU)"""
-        # 기존 키가 있으면 삭제 (재정렬을 위해)
-        if cache_key in self._cache:
-            del self._cache[cache_key]
-            del self._cache_times[cache_key]
-
-        # 새로 추가 (OrderedDict의 끝에 추가됨)
-        self._cache[cache_key] = data
-        self._cache_times[cache_key] = datetime.now()
-
-        # 캐시 크기 제한 (LRU - 가장 오래된 항목 제거)
+        self._cache[cache_key] = (time.monotonic(), data)
+        self._cache.move_to_end(cache_key)
         if len(self._cache) > self._max_cache_size:
-            # OrderedDict의 첫 번째 항목이 가장 오래된 항목
-            oldest_key = next(iter(self._cache))
-            del self._cache[oldest_key]
-            del self._cache_times[oldest_key]
-    
-    async def get(self, url: str, params: Optional[Dict] = None, use_cache: bool = True, ttl: Optional[int] = None,
-                  refresh: bool = False) -> Dict[str, Any]:
-        """GET 요청을 수행합니다. ttl은 이 요청의 캐시 유효 시간(초), 없으면 config.cache_ttl. refresh면 캐시를 건너뛰고 새 값으로 채움."""
+            self._cache.popitem(last=False)
+
+    async def get(self, url: str, params: Optional[Dict] = None, ttl: int = 0) -> Dict[str, Any]:
+        """GET 요청을 수행합니다. ttl은 캐시 유효 시간(초), 0이면 캐시하지 않음"""
         MAX_RETRIES = 3
 
         cache_key = self._get_cache_key(url, params)
-
-        # 캐시 확인
-        if use_cache and not refresh and self._is_cache_valid(cache_key, ttl or config.cache_ttl):
+        cached = self._cache.get(cache_key)
+        if cached and time.monotonic() - cached[0] < ttl:
             # LRU: 최근 사용 항목으로 이동
             self._cache.move_to_end(cache_key)
-            return self._cache[cache_key]
+            return cached[1]
 
         # 429 대기는 세마포어 밖에서 한다. 슬롯을 점유한 채 재시도를 기다리면
         # 동시 429 시 전 요청이 슬롯을 점유한 채 서로를 기다리는 교착이 된다.
@@ -136,7 +109,7 @@ class OptimizedAPIClient:
                             if elapsed >= SLOW_REQUEST_MS and url.startswith('https://open-api.bser.io'):
                                 logger.info(f"느린 요청 {elapsed:.0f}ms {url.split('?')[0]}")
                             # bser는 실패도 HTTP 200에 본문 code로 알림. 점검 중 실패가 점검 뒤까지 남지 않게 캐시하지 않음
-                            if use_cache and not (isinstance(data, dict) and data.get('code', 200) != 200):
+                            if ttl and not (isinstance(data, dict) and data.get('code', 200) != 200):
                                 self._set_cache(cache_key, data)
                             return data
                         elif response.status == 429:
@@ -165,7 +138,7 @@ class OptimizedAPIClient:
                     # str()이 빈 문자열이라 일반 분기로 가면 "예상치 못한 오류: "만 남는다
                     logger.warning(f"API 요청 시간 초과: {url}")
                     raise APIError("요청 시간 초과", "서버가 제한 시간 안에 응답하지 않았습니다.\n잠시 후 다시 시도해주세요.") from None
-                except (APIError, BotError):
+                except BotError:
                     raise
                 except Exception as e:
                     logger.error(f"예상치 못한 오류: {type(e).__name__}: {redact_secrets(e)}")

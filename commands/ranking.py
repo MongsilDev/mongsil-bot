@@ -303,7 +303,7 @@ class FindRankModal(ui.Modal, title="내 순위 찾기"):
 async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> Optional[List[RankUser]]:
     """랭킹 정보를 가져옵니다. 유저별 통계는 병렬로 조회합니다."""
     try:
-        ranking_data = await fetch_ranking_data(client, season_id, use_cache=True)
+        ranking_data = await fetch_ranking_data(client, season_id)
         if ranking_data is None:
             return None
 
@@ -330,7 +330,7 @@ async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> O
 
                 if user_id:
                     try:
-                        stats = await fetch_user_stats_solo(client, user_id, season_id, use_cache=True)
+                        stats = await fetch_user_stats_solo(client, user_id, season_id)
                     except Exception:
                         stats = None
 
@@ -389,7 +389,7 @@ class Ranking(commands.Cog):
             season_id, season_name = season
 
             unavailable = ServiceDownError("랭킹 조회 실패", "랭킹 정보를 가져올 수 없습니다.\n잠시 후 다시 시도해주세요.")
-            ranking_data = await fetch_ranking_data(self.client, season_id, use_cache=True)
+            ranking_data = await fetch_ranking_data(self.client, season_id)
             if ranking_data == [] and fresh_season(await get_season_info(), season_id):
                 return empty_ranking_layout(season_name)
             if not ranking_data:

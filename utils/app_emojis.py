@@ -67,7 +67,7 @@ async def sync_characters(client: discord.Client) -> bool:
     try:
         from commands.season import fetch_patch_notes
         from .config import config
-        game = await api_client.get(f"{config.api_url.replace('/v1', '/v2')}/data/Character", use_cache=False)
+        game = await api_client.get(f"{config.api_url.replace('/v1', '/v2')}/data/Character")
         missing = []
         for row in game.get('data', []):
             code, name = row.get('code'), row.get('name')

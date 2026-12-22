@@ -159,7 +159,7 @@ async def get_current_player_count() -> Optional[int]:
             'key': config.steam_api_key
         }
 
-        data = await api_client.get(STEAM_API_URL, params=params, use_cache=False)
+        data = await api_client.get(STEAM_API_URL, params=params)
 
         if not data:
             logger.warning("Steam API 빈 응답")
@@ -309,7 +309,7 @@ class Concurrent(commands.Cog):
         if concurrent_data.data and datetime.now(timezone.utc) - _as_utc(concurrent_data.data[0][0]) >= timedelta(days=6, hours=23):
             return
         try:
-            raw = await api_client.get(BACKFILL_URL, use_cache=False)
+            raw = await api_client.get(BACKFILL_URL)
             added = concurrent_data.backfill(
                 [(datetime.fromtimestamp(ms / 1000, timezone.utc), int(c)) for ms, c in raw if c])
             if added:

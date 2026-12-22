@@ -1,10 +1,7 @@
 """
 랭크 관련 공통 헬퍼 함수 모듈
 """
-import asyncio
 from typing import Optional, Dict, List, Tuple
-
-import aiohttp
 
 from client import ERClient
 from utils import labs_cut
@@ -60,7 +57,6 @@ async def fetch_user_stats_solo(
     client: ERClient,
     user_id: str,
     season_id: int,
-    use_cache: bool = True,
     ttl: int = 300,
 ) -> Optional[Dict]:
     """
@@ -70,7 +66,6 @@ async def fetch_user_stats_solo(
         client: ERClient 인스턴스
         user_id: 유저 ID
         season_id: 시즌 ID
-        use_cache: 캐시 사용 여부 (기본값: True)
 
     Returns:
         유저의 솔로 랭크 통계 딕셔너리
@@ -84,7 +79,7 @@ async def fetch_user_stats_solo(
         api_base = config.api_url.replace('/v1', '/v2')
         url = f"{api_base}/user/stats/uid/{user_id}/{season_id}/3"
 
-        data = await client.api_client.get(url, use_cache=use_cache, ttl=ttl)
+        data = await client.api_client.get(url, ttl=ttl)
 
         if data and data.get('code') == 200:
             stats_list = data.get('userStats', [])
@@ -125,15 +120,13 @@ async def fetch_user_stats_solo(
         raise APIError(f"네트워크 오류: {e}", "네트워크 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.") from e
 
 
-async def fetch_ranking_data(client: ERClient, season_id: int, use_cache: bool = True,
-                             refresh: bool = False) -> Optional[List[Dict]]:
+async def fetch_ranking_data(client: ERClient, season_id: int) -> Optional[List[Dict]]:
     """
     시즌 랭킹 데이터를 가져옵니다.
 
     Args:
         client: ERClient 인스턴스
         season_id: 시즌 ID
-        use_cache: 캐시 사용 여부 (기본값: True)
 
     Returns:
         랭킹 데이터 리스트 또는 None
@@ -144,7 +137,7 @@ async def fetch_ranking_data(client: ERClient, season_id: int, use_cache: bool =
     try:
         url = f"{config.api_url}/rank/top/{season_id}/3/{RANKING_SERVER}"
 
-        data = await client.api_client.get(url, use_cache=use_cache, ttl=300, refresh=refresh)
+        data = await client.api_client.get(url, ttl=300)
 
         if data and data.get('code') == 200:
             top_ranks = data.get('topRanks', [])
@@ -157,9 +150,6 @@ async def fetch_ranking_data(client: ERClient, season_id: int, use_cache: bool =
             error_msg = data.get('message') if data else 'No response'
             logger.warning(f"랭킹 API 오류: {error_msg}")
             return None
-    except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
-        logger.warning(f"랭킹 API 네트워크 오류: {type(e).__name__}: {e}")
-        return None
     except Exception as e:
         logger.error(f"랭킹 API 실패: {e}", exc_info=True)
         return None

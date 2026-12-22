@@ -101,6 +101,41 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
                 await api.get('https://example.invalid/')
         sleep.assert_not_awaited()
 
+    async def test_cache_keeps_only_good_responses_for_ttl(self):
+        good, bad = {'code': 200, 'n': 1}, {'code': 500, 'message': 'maintenance'}
+        clock = [1000.0]
+
+        def fetcher(data):
+            api = api_client.OptimizedAPIClient()
+            response = SimpleNamespace(status=200, json=mock.AsyncMock(return_value=data))
+            got = mock.MagicMock()
+            got.__aenter__ = mock.AsyncMock(return_value=response)
+            got.__aexit__ = mock.AsyncMock(return_value=False)
+            session = SimpleNamespace(get=mock.Mock(return_value=got))
+            api.get_session = mock.AsyncMock(return_value=session)
+            return api, session.get
+
+        url = 'https://example.invalid/'
+        with mock.patch.object(api_client.time, 'monotonic', lambda: clock[0]):
+            api, sent = fetcher(good)
+            for _ in range(2):
+                self.assertEqual(await api.get(url, {'b': 1, 'a': 2}, ttl=300), good)
+            await api.get(url, {'a': 2, 'b': 1}, ttl=300)
+            self.assertEqual(sent.call_count, 1)
+            clock[0] += 60
+            await api.get(url, {'a': 2, 'b': 1}, ttl=60)
+            self.assertEqual(sent.call_count, 2)
+            api.uncache(url, {'a': 2, 'b': 1})
+            await api.get(url, {'a': 2, 'b': 1}, ttl=300)
+            self.assertEqual(sent.call_count, 3)
+            for data, ttl in ((bad, 300), (good, 0)):
+                with self.subTest(data=data, ttl=ttl):
+                    api, sent = fetcher(data)
+                    for _ in range(2):
+                        await api.get(url, ttl=ttl)
+                    self.assertEqual(sent.call_count, 2)
+                    self.assertEqual(len(api._cache), 0)
+
     async def test_playtime_maintenance_is_not_empty_record(self):
         fake = SimpleNamespace(api_client=SimpleNamespace(
             get=mock.AsyncMock(return_value={'code': 500, 'message': 'maintenance'})))

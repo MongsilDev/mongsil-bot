@@ -193,7 +193,7 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
         )
 
     stats, user_rank, recent = await asyncio.gather(
-        fetch_user_stats_solo(client, user_id, season_id, use_cache=True),
+        fetch_user_stats_solo(client, user_id, season_id),
         fetch_user_rank(client, user_id, season_id),
         fetch_recent_ranked(client, user_id, season_id),
     )

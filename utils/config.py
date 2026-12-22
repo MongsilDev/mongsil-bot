@@ -18,7 +18,6 @@ class BotConfig:
 
     # 선택적 설정 (기본값 포함)
     retry_delay: int = 1
-    cache_ttl: int = 3600
     api_url: str = 'https://open-api.bser.io/v1'
     steam_api_key: Optional[str] = None
     appid_erbs: int = 1049590

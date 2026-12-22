@@ -155,7 +155,7 @@ class Alerts(commands.Cog):
             self.note_failure('새 글 전송', e)
 
     async def check_category(self, key: str, path: str, name: str):
-        articles = (await api_client.get(NEWS.format(path), use_cache=False))['articles']
+        articles = (await api_client.get(NEWS.format(path)))['articles']
         ids = [a['id'] for a in articles]
         # 패치노트는 분류를 나누기 전 기록을 이어 써서 배포 직후 지난 글을 다시 보내지 않음
         state_key = 'seen_patches' if key == 'alert_patch' else f'seen_{path}'

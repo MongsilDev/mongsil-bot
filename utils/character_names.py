@@ -30,7 +30,7 @@ _L10N_NAME = re.compile(r"^Character/Name/(\d+)┃(.+)$", re.MULTILINE)
 async def refresh_character_names() -> bool:
     """L10N Korean 파일에서 실험체 이름을 다시 읽기. 실패하면 기존 값을 유지하고 False"""
     try:
-        meta = await api_client.get(f"{config.api_url}/l10n/Korean", use_cache=False)
+        meta = await api_client.get(f"{config.api_url}/l10n/Korean")
         session = await api_client.get_session()
         async with session.get(meta['data']['l10Path']) as response:
             response.raise_for_status()
