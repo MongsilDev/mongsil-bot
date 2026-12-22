@@ -81,24 +81,6 @@ def off_text(key: str) -> str:
     return f"{ALERT_NAMES[key]} 알림: 끔" if key in ALERT_NAMES else f"{CHANNEL_NAMES[key]}: 끔"
 
 
-def migrate() -> None:
-    """점검 공지가 새소식 분류에 있어 점검 알림 채널을 새소식으로, 멤버 입퇴장 채널을 입장과 퇴장으로 나눠 옮김"""
-    db.executescript("""
-    BEGIN;
-    INSERT OR IGNORE INTO guild_settings
-        SELECT guild_id, 'alert_news', value FROM guild_settings WHERE key = 'alert_maintenance';
-    DELETE FROM guild_settings WHERE key = 'alert_maintenance';
-    INSERT OR IGNORE INTO guild_settings
-        SELECT guild_id, 'alert_join', value FROM guild_settings WHERE key = 'alert_member';
-    INSERT OR IGNORE INTO guild_settings
-        SELECT guild_id, 'alert_leave', value FROM guild_settings WHERE key = 'alert_member';
-    DELETE FROM guild_settings WHERE key = 'alert_member';
-    COMMIT;
-    """)
-
-
-migrate()
-
 # 메시지마다 읽는 값이 있어 전부 메모리에 올려 둠
 _cache: Dict[int, Dict[str, Any]] = {}
 for _row in db.execute("SELECT guild_id, key, value FROM guild_settings"):

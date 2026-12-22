@@ -20,7 +20,14 @@ CREATE TABLE IF NOT EXISTS command_log (
     user_id INTEGER NOT NULL,
     command TEXT NOT NULL,
     status TEXT NOT NULL,
-    ms INTEGER
+    ms INTEGER,
+    shown_ms INTEGER,
+    recv_ms INTEGER,
+    built_ms INTEGER,
+    enter_ms INTEGER,
+    loading_ms INTEGER,
+    api_ms INTEGER,
+    sem_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS command_log_ts ON command_log (ts);
 CREATE INDEX IF NOT EXISTS command_log_guild ON command_log (guild_id, ts);
@@ -63,10 +70,6 @@ db.executescript(SCHEMA)
 # recv_ms는 봇이 명령을 받은 시점, enter_ms는 카드 생성 시작, loading_ms는 로딩 카드 전송 완료, built_ms는 카드 준비 완료.
 # api_ms와 sem_ms는 카드 생성 중 API 요청 시간과 슬롯 대기 시간의 합. 지연 구간을 나누는 용도
 TIMING_COLS = ('shown_ms', 'recv_ms', 'built_ms', 'enter_ms', 'loading_ms', 'api_ms', 'sem_ms')
-_cols = {r[1] for r in db.execute("PRAGMA table_info(command_log)")}
-for _col in TIMING_COLS:
-    if _col not in _cols:
-        db.execute(f"ALTER TABLE command_log ADD COLUMN {_col} INTEGER")
 
 
 # 개인정보 처리방침에 적은 보관 기간

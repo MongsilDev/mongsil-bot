@@ -1,4 +1,3 @@
-import json
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -168,17 +167,6 @@ class ButtonTest(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs('mongsil-bot.errors', 'ERROR'):
             await view.on_error(interaction, RuntimeError('오류'), discord.ui.Button())
         self.assertTrue(interaction.response.send_message.call_args.kwargs['ephemeral'])
-
-
-class MigrateTest(unittest.TestCase):
-    def setUp(self):
-        clear()
-
-    def test_splits_member_alert(self):
-        db.execute("INSERT INTO guild_settings VALUES (?, 'alert_member', ?)", (GUILD, json.dumps(300)))
-        guild_settings.migrate()
-        rows = {r['key']: json.loads(r['value']) for r in db.execute("SELECT * FROM guild_settings")}
-        self.assertEqual(rows, {'alert_join': 300, 'alert_leave': 300})
 
 
 class MembersModalTest(unittest.IsolatedAsyncioTestCase):

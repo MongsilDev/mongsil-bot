@@ -56,6 +56,7 @@ OLD_OFF_BUTTON = "이 버튼은 더 이상 쓰지 않습니다.\n자동 갱신�
 
 UNCHANGED = object()
 
+# notice는 마지막으로 올린 안내 내용
 db.executescript("""
 CREATE TABLE IF NOT EXISTS live_boards (
     message_id INTEGER PRIMARY KEY,
@@ -72,16 +73,9 @@ CREATE TABLE IF NOT EXISTS live_boards (
     notice TEXT
 );
 """)
-_columns = {r[1] for r in db.execute("PRAGMA table_info(live_boards)")}
-if 'image_id' not in _columns:
-    db.execute("ALTER TABLE live_boards ADD COLUMN image_id INTEGER")
-if 'last_round' not in _columns:
-    db.execute("ALTER TABLE live_boards ADD COLUMN last_round INTEGER NOT NULL DEFAULT 0")
-# 마지막으로 올린 안내 내용. 배포 전 보드는 비어 있어 첫 tick이 새 형식으로 고침
-if 'notice' not in _columns:
-    db.execute("ALTER TABLE live_boards ADD COLUMN notice TEXT")
 
 # Labs discord_links의 사본. 채널 하나는 대회 하나의 조 하나에만, 조 하나에는 채널 하나만 연결
+# pending은 안내 메시지를 아직 못 올린 연결. 재시작해도 이어서 올림
 db.executescript("""
 CREATE TABLE IF NOT EXISTS result_links (
     channel_id INTEGER PRIMARY KEY,
@@ -92,9 +86,6 @@ CREATE TABLE IF NOT EXISTS result_links (
     pending INTEGER NOT NULL DEFAULT 0
 );
 """)
-# 안내 메시지를 아직 못 올린 연결. 재시작해도 이어서 올림
-if 'pending' not in {r[1] for r in db.execute("PRAGMA table_info(result_links)")}:
-    db.execute("ALTER TABLE result_links ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
 
 RELAY_MAX_BYTES = 200 * 1024
 RELAY_RETRY = (1, 3)
@@ -1049,17 +1040,9 @@ class Tournament(commands.Cog):
             if not live_get(mid):
                 return
             if b is UNCHANGED:
-                # 배포 전 안내나 이미지를 못 받은 안내는 바뀐 것이 없어도 다시 고침
+                # 이미지를 못 받은 안내는 바뀐 것이 없어도 다시 고침
                 old = json.loads(row['board'])
                 if notice_key(old) != row['notice'] and not self.info_waiting(mid):
-                    # 배포 전 기록에는 개최자가 없어 한 번 새로 받음
-                    if 'host' not in old:
-                        try:
-                            full = await fetch_board(row['code'], row['grp'])
-                            old = old if full is UNCHANGED else full
-                        except (NotFoundError, ServiceDownError, ValidationError):
-                            self._info_failed[mid] = time.time()
-                            return
                     await self.fix_notice(row, notice, old)
                 return
             # 라운드를 모두 지웠으면 빈 순위표 대신 마지막 이미지를 지움

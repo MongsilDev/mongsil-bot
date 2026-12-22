@@ -36,10 +36,6 @@ SAVE_SECONDS = 600
 BACKFILL_URL = 'https://steamcharts.com/app/1049590/chart-data.json'
 
 
-def _as_utc(t: datetime) -> datetime:
-    """naive 시각은 과거 저장분(서버 로컬=UTC)으로 간주한다."""
-    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-
 class ConcurrentData:
     """동시접속자 데이터 관리 클래스"""
 
@@ -59,7 +55,7 @@ class ConcurrentData:
     def backfill(self, points) -> int:
         """가장 오래된 기록 이전 7일 구간만 앞에 채움. 채운 개수"""
         now = datetime.now(timezone.utc)
-        oldest = _as_utc(self.data[0][0]) if self.data else now
+        oldest = self.data[0][0] if self.data else now
         older = sorted((t, c) for t, c in points if now - timedelta(days=7) <= t < oldest - timedelta(minutes=30))
         older = older[-(MAX_POINTS - len(self.data)):] if len(self.data) < MAX_POINTS else []
         for t, c in reversed(older):
@@ -71,7 +67,6 @@ class ConcurrentData:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
         buckets = {}
         for t, c in self.data:
-            t = _as_utc(t)
             if t < cutoff or c <= 0:
                 continue
             key = t.replace(minute=t.minute - t.minute % bucket_minutes, second=0, microsecond=0)
@@ -83,13 +78,13 @@ class ConcurrentData:
         if not self.data:
             return None
         t, c = self.data[-1]
-        fresh = datetime.now(timezone.utc) - _as_utc(t) <= timedelta(minutes=max_age_minutes)
+        fresh = datetime.now(timezone.utc) - t <= timedelta(minutes=max_age_minutes)
         return c if fresh and c > 0 else None
 
     def count_at(self, when: datetime, tolerance_minutes: int = 5) -> Optional[int]:
         best = None
         for t, c in self.data:
-            gap = abs((_as_utc(t) - when).total_seconds())
+            gap = abs((t - when).total_seconds())
             if c > 0 and gap <= tolerance_minutes * 60 and (best is None or gap < best[0]):
                 best = (gap, c)
         return best[1] if best else None
@@ -306,7 +301,7 @@ class Concurrent(commands.Cog):
     async def before_save_concurrent_data(self):
         """태스크 시작 전 대기"""
         await self.client.wait_until_ready()
-        if concurrent_data.data and datetime.now(timezone.utc) - _as_utc(concurrent_data.data[0][0]) >= timedelta(days=6, hours=23):
+        if concurrent_data.data and datetime.now(timezone.utc) - concurrent_data.data[0][0] >= timedelta(days=6, hours=23):
             return
         try:
             raw = await api_client.get(BACKFILL_URL)
@@ -317,7 +312,6 @@ class Concurrent(commands.Cog):
                 logger.info(f"동접 과거 기록 {added}개 채움")
         except Exception as e:
             logger.warning(f"동접 과거 기록 채우기 실패: {type(e).__name__}: {e}")
-        # 태스크 시작 로그 제거 (불필요한 정보)
 
 async def setup(client):
     """명령어를 등록합니다."""

@@ -1,5 +1,4 @@
 import asyncio
-import json
 import time
 import unittest
 from datetime import datetime, timezone
@@ -39,21 +38,9 @@ def clear():
     guild_settings._cache.clear()
 
 
-class MigrateTest(unittest.TestCase):
+class AlertRowsTest(unittest.TestCase):
     def setUp(self):
         clear()
-
-    def test_moves_maintenance_to_news(self):
-        db.execute("INSERT INTO guild_settings VALUES (?, 'alert_maintenance', ?)", (GUILD, json.dumps(11)))
-        db.execute("INSERT INTO guild_settings VALUES (?, 'alert_maintenance', ?)", (2, json.dumps(21)))
-        db.execute("INSERT INTO guild_settings VALUES (?, 'alert_news', ?)", (2, json.dumps(22)))
-        guild_settings.migrate()
-        rows = {(r['guild_id'], r['key']): json.loads(r['value']) for r in db.execute("SELECT * FROM guild_settings")}
-        self.assertEqual(rows, {(GUILD, 'alert_news'): 11, (2, 'alert_news'): 22})
-        # 한 번 더 돌아도 끈 새소식 알림이 되살아나지 않음
-        db.execute("DELETE FROM guild_settings WHERE guild_id = ?", (GUILD,))
-        guild_settings.migrate()
-        self.assertIsNone(db.execute("SELECT 1 FROM guild_settings WHERE guild_id = ?", (GUILD,)).fetchone())
 
     def test_rows(self):
         self.assertEqual([name for _, name, _ in guild_settings.ALERTS],
