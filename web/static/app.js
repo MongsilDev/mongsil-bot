@@ -262,14 +262,6 @@ for (const pick of document.querySelectorAll('[data-roles]')) {
   };
 
   for (const box of boxes) box.addEventListener('change', commit);
-  document.addEventListener('click', (e) => {
-    if (menu.open && !menu.contains(e.target)) menu.open = false;
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !menu.open) return;
-    menu.open = false;
-    menu.querySelector('summary').focus();
-  });
   draw();
 }
 
@@ -314,22 +306,21 @@ for (const plot of document.querySelectorAll('.plot')) {
   });
 }
 
-const account = document.querySelector('.account');
-if (account) {
+for (const menu of document.querySelectorAll('.account, .role-add')) {
   document.addEventListener('click', (e) => {
-    if (account.open && !account.contains(e.target)) account.open = false;
+    if (menu.open && !menu.contains(e.target)) menu.open = false;
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && account.open) {
-      account.open = false;
-      account.querySelector('summary').focus();
-    }
+    if (e.key !== 'Escape' || !menu.open) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
   });
 }
 
-const tablist = document.querySelector('.cmd-tabs[role="tablist"]');
-if (tablist) {
-  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+for (const list of document.querySelectorAll('[role="tablist"]')) {
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  // 넓은 화면에서 세로로 놓이는 명령어 목록만 위아래 방향키 사용
+  const vertical = list.matches('.cmd-tabs');
   const select = (tab, focus) => {
     for (const t of tabs) {
       const on = t === tab;
@@ -338,40 +329,17 @@ if (tablist) {
       document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
     }
     if (focus) tab.focus();
-    tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    if (vertical) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   };
-  tablist.addEventListener('click', (e) => {
+  list.addEventListener('click', (e) => {
     const tab = e.target.closest('[role="tab"]');
     if (tab) select(tab, false);
   });
-  tablist.addEventListener('keydown', (e) => {
+  list.addEventListener('keydown', (e) => {
     const i = tabs.indexOf(document.activeElement);
-    if (i < 0) return;
-    const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    select(tabs[(next + tabs.length) % tabs.length], true);
-  });
-}
-
-for (const seg of document.querySelectorAll('.tabs[role="tablist"]')) {
-  const tabs = [...seg.querySelectorAll('[role="tab"]')];
-  const select = (tab, focus) => {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute('aria-selected', String(on));
-      t.tabIndex = on ? 0 : -1;
-      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
-    }
-    if (focus) tab.focus();
-  };
-  seg.addEventListener('click', (e) => {
-    const tab = e.target.closest('[role="tab"]');
-    if (tab) select(tab, false);
-  });
-  seg.addEventListener('keydown', (e) => {
-    const i = tabs.indexOf(document.activeElement);
-    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    const moves = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
+    if (vertical) Object.assign(moves, { ArrowDown: i + 1, ArrowUp: i - 1 });
+    const next = moves[e.key];
     if (i < 0 || next === undefined) return;
     e.preventDefault();
     select(tabs[(next + tabs.length) % tabs.length], true);

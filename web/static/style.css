@@ -124,11 +124,6 @@ img {
   white-space: nowrap;
 }
 
-.param {
-  font-weight: 500;
-  color: var(--faint);
-}
-
 .dot {
   display: inline-block;
   width: 8px;
@@ -1252,11 +1247,6 @@ a.grow:hover {
   cursor: not-allowed;
 }
 
-.setting-note {
-  color: var(--faint);
-  font-size: 13px;
-}
-
 .perms {
   list-style: none;
   margin: 0;
@@ -1319,10 +1309,6 @@ a.grow:hover {
   height: 7px;
   border-radius: 50%;
   background: var(--warn);
-}
-
-.notice-error::before {
-  background: var(--bad);
 }
 
 .switch {

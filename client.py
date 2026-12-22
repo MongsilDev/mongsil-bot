@@ -23,12 +23,7 @@ logger = get_logger(__name__)
 
 
 class ERClient(commands.Bot):
-    def __init__(self, intents: discord.Intents = None):
-        if intents is None:
-            intents = discord.Intents.default()
-            intents.message_content = True
-            intents.presences = False
-
+    def __init__(self, intents: discord.Intents):
         # 게임 닉네임이나 공식 사이트 제목에 섞인 멘션이 알림을 보내지 않게 allowed_mentions 기본값을 none으로 지정
         super().__init__(command_prefix="!", intents=intents, activity=discord.Game(name="이터널 리턴"),
                          allowed_mentions=discord.AllowedMentions.none(), chunk_guilds_at_startup=False)

@@ -83,7 +83,6 @@ async def send_animal_photo(
     interaction: discord.Interaction,
     api_url: str,
     animal_name: str,
-    filename_prefix: str,
 ) -> None:
     """동물 사진 명령 공통 흐름: 조회, 전송."""
     async def build():

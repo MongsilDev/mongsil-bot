@@ -21,7 +21,6 @@ logger = get_logger('입퇴장')
 NEW_ACCOUNT_DAYS = 7
 MAX_ROLES = 30
 WELCOME_DEFAULT = "### 환영합니다!\n{멘션}님은 **{서버}**의 {인원}번째 멤버입니다."
-WELCOME_VARS = ('{멘션}', '{이름}', '{서버}', '{인원}')
 WELCOME_MAX = 1000
 # 감사 로그는 퇴장 이벤트보다 조금 늦게 기록됨
 AUDIT_DELAY = 1.5
