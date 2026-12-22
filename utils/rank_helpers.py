@@ -6,7 +6,7 @@ from typing import Optional, Dict, List, Tuple
 from client import ERClient
 from utils import labs_cut
 from utils.config import config
-from utils.errors import APIError, InvalidUidError, NoRankedStatsError, NotFoundError
+from utils.errors import APIError, NoRankedStatsError, NotFoundError, UID_ERRORS
 from utils.logging_config import get_logger
 from utils.tier_system import TierSystem
 
@@ -105,10 +105,10 @@ async def fetch_user_stats_solo(
             error_msg = data.get('message') if data else 'No response'
             # 탈퇴한 계정은 닉네임 검색 인덱스에 남아 uid 조회는 되지만
             # 통계 조회는 User Not Found로 실패. 유저 조건이지 장애가 아니다.
-            # 저장해 둔 uid가 무효가 되면 401 Unauthorized
-            if error_msg in ('User Not Found', 'Unauthorized'):
+            # 저장해 둔 uid가 무효가 되면 401 Unauthorized, 닉네임을 바꾸면 403 User Mismatch
+            if error_msg in UID_ERRORS:
                 logger.warning(f"유저 통계 {error_msg}, uid={user_id}")
-                raise InvalidUidError(
+                raise UID_ERRORS[error_msg](
                     f"유저 통계 없음(uid 무효): {user_id}",
                     "유저 정보를 찾을 수 없습니다.\n닉네임을 바꿨다면 새 닉네임으로 조회해주세요."
                 )

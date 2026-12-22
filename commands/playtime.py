@@ -11,7 +11,7 @@ from discord import app_commands, ui
 from discord.ext import commands
 from utils.config import config
 from utils.layouts import send_card
-from utils.errors import APIError, handle_errors, InvalidUidError, NotFoundError, ValidationError
+from utils.errors import APIError, handle_errors, NotFoundError, UID_ERRORS, ValidationError
 from utils.logging_config import get_logger
 from utils.emojis import EMOJIS
 from commands import account
@@ -113,10 +113,11 @@ async def _fetch_games(client, user_id: str, start_date: datetime.date,
         if not data:
             logger.warning("게임 기록 조회 실패")
             return games, False
-        if data.get('message') in ('User Not Found', 'Unauthorized'):
+        if data.get('message') in UID_ERRORS:
             client.api_client.uncache(url)
-            raise InvalidUidError(f"게임 기록 {data['message']}: {user_id}",
-                                  "유저 정보를 찾을 수 없습니다.\n닉네임을 바꿨다면 새 닉네임으로 조회해주세요.")
+            raise UID_ERRORS[data['message']](
+                f"게임 기록 {data['message']}: {user_id}",
+                "유저 정보를 찾을 수 없습니다.\n닉네임을 바꿨다면 새 닉네임으로 조회해주세요.")
         if data.get('code') not in (200, 404):
             raise APIError(f"게임 기록 조회 실패: {data.get('code')} {data.get('message')}",
                            "플레이 기록을 불러오지 못했습니다.\n잠시 후 다시 시도해주세요.")

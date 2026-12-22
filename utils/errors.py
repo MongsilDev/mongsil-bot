@@ -81,8 +81,21 @@ class NoRankedStatsError(NotFoundError):
 
 
 class InvalidUidError(NotFoundError):
-    """uid로 조회가 안 되는 계정. 탈퇴했거나 닉네임을 바꿔 uid가 달라진 경우"""
+    """uid로 조회가 안 되는 계정. 탈퇴했거나 uid가 만료된 경우"""
     pass
+
+
+class RenamedUidError(InvalidUidError):
+    """uid를 받은 뒤 닉네임을 바꾼 계정. 예전 닉네임은 다른 유저가 쓸 수 있어 그 이름으로 다시 찾지 않음"""
+    pass
+
+
+# bser가 uid 조회에 돌려주는 실패 문구
+UID_ERRORS = {
+    'User Not Found': InvalidUidError,
+    'Unauthorized': InvalidUidError,
+    'User Mismatch': RenamedUidError,
+}
 
 
 def _find_interaction(args) -> Optional[discord.Interaction]:

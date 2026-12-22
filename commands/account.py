@@ -12,7 +12,7 @@ from client import ERClient
 from utils import accounts, app_emojis, visual
 from utils.emojis import EMOJIS
 from utils.config import config
-from utils.errors import APIError, InvalidUidError, NotFoundError, handle_errors, validate_nickname
+from utils.errors import APIError, InvalidUidError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, sent_message
 
 KST = ZoneInfo('Asia/Seoul')
@@ -168,13 +168,14 @@ REREGISTER = "게임에서 닉네임을 바꿨다면 /계정에서 다시 등록
 
 
 async def with_account(client: ERClient, owner: Optional[int], nickname: str, uid: Optional[str], run):
-    """등록 계정으로 조회. uid가 무효면 등록 닉네임으로 uid를 다시 찾고, 그래도 안 되면 재등록 안내"""
+    """등록 계정으로 조회. uid가 만료됐으면 등록 닉네임으로 uid를 다시 찾고, 닉네임을 바꿨거나 그래도 안 되면 재등록 안내"""
     try:
         return await run(uid)
-    except InvalidUidError:
+    except InvalidUidError as e:
         if not owner:
             raise
-    fresh = await client.get_user_nickname(nickname)
+        renamed = isinstance(e, RenamedUidError)
+    fresh = None if renamed else await client.get_user_nickname(nickname)
     if fresh and fresh != uid:
         try:
             result = await run(fresh)
@@ -190,7 +191,7 @@ async def check_account(client: ERClient, uid: str) -> Optional[str]:
     """등록 전 확인. 조회되는 계정이면 최근 게임의 닉네임, 없으면 빈 문자열. 무효 계정이면 None"""
     url = f"{config.api_url}/user/games/uid/{uid}"
     data = await client.api_client.get(url, ttl=300)
-    if not data or data.get('message') in ('User Not Found', 'Unauthorized'):
+    if not data or data.get('message') in UID_ERRORS:
         client.api_client.uncache(url)
         return None
     if data.get('code') not in (200, 404):
