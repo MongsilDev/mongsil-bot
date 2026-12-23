@@ -148,7 +148,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         view = await card(-30, 40, [note('13.1', -30), note('13.2', -10)])
         coming = now + timedelta(days=4)
         self.assertIn('종료까지 **40**일 | 31일째', text(view))
-        self.assertIn(f'다음 패치 13.3 {coming.month}월 {coming.day}일 오후 12시 예상', text(view))
+        self.assertIn(f'다음 패치 13.3 | {coming.month}월 {coming.day}일 오후 12시 예상', text(view))
         self.assertEqual(sizes(view), {'season.png': (1080, 252)})
         self.assertIn('시작까지 **5**일', text(await card(5, 90, [])))
         self.assertIn('시즌 종료', text(await card(-90, -1, [])))

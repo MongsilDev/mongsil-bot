@@ -434,16 +434,16 @@ def season_chart(start: datetime, end: datetime, now: datetime, patches: Sequenc
     card.rounded(left, top, right, bottom, 18, mix(PANEL, INK, .16))
     if today - left >= 36:
         card.rounded(left, top, today, bottom, 18, base)
-    edge = left - 12.0
-    for (when, label), known in [(p, True) for p in patches] + [(g, False) for g in guesses]:
-        x, half = at_x(when), card.width(label, 28) / 2
-        middle = max(x, edge + 12 + half)
-        if middle + half > right:
-            break
-        colour = INK if known else faint
+    # 뒤에서부터 적어 간격이 좁으면 최근 패치 이름을 남김
+    edge = right + 8.0
+    for (when, label), known in [*((g, False) for g in reversed(guesses)), *((p, True) for p in reversed(patches))]:
+        x, half, colour = at_x(when), card.width(label, 28) / 2, INK if known else faint
+        if x + half > right:
+            continue
         card.rect(x - 1.5, top - 14, x + 1.5, top - 2, colour)
-        card.text(middle, top - 22, label, 28, colour, 'Bold' if known else 'Medium', 'm')
-        edge = middle + half
+        if x + half <= edge - 8:
+            card.text(x, top - 22, label, 28, colour, 'Bold' if known else 'Medium', 'm')
+            edge = x - half
     if start <= now < end:
         card.dot(today, (top + bottom) / 2, 22, PANEL)
         card.dot(today, (top + bottom) / 2, 17, INK)

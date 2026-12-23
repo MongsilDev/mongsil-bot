@@ -58,7 +58,7 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
     most = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
     faces = [app_emojis.character(c.get('characterCode', 0)) or get_character_name(c.get('characterCode', 0)) for c in most]
     if faces:
-        lines.append("많이 한 실험체 " + " ".join(faces))
+        lines.append("모스트 " + " ".join(faces))
     return "\n".join(lines), TierSystem.get_tier_icon(tier)
 
 
@@ -70,7 +70,7 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         register.callback = lambda i: i.response.send_modal(RegisterModal(client))
         view.add_item(ui.Container(
             ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다.\n"
-                           "-# 등록하면 /랭크와 /플탐에 닉네임을 생략할 수 있습니다.\n-# /랭킹의 이 서버 순위에도 표시됩니다."),
+                           "-# 등록하면 /랭크와 /플탐에 닉네임이 필요 없습니다.\n-# /랭킹의 이 서버 순위에도 표시됩니다."),
             ui.ActionRow(register),
             accent_colour=visual.colour('info'),
         ))
@@ -128,7 +128,7 @@ def prompt_view(client: ERClient, after: AfterRegister) -> ui.LayoutView:
     register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
     register.callback = lambda i: i.response.send_modal(RegisterModal(client, after))
     view.add_item(ui.Container(
-        ui.TextDisplay("명령어에 닉네임을 함께 입력해주세요.\n내 닉네임을 등록하면 다음부터 생략할 수 있습니다."),
+        ui.TextDisplay("명령어에 닉네임을 함께 입력해주세요.\n등록하면 다음부터 생략할 수 있습니다."),
         ui.ActionRow(register),
         accent_colour=visual.colour('info'),
     ))

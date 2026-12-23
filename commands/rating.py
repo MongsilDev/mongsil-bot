@@ -109,10 +109,11 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
     if chart:
         children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut_outlook.png', chart))))
     notes = []
-    if any(t[4] for t in tiers):
-        notes.append("휴면으로 강등될 계정을 빼고 계산한 컷입니다.")
+    applied = ["컷은 휴면 강등"] if any(t[4] for t in tiers) else []
     if chart:
-        notes.append("종료 예상에는 시즌 막판 RP 상승을 반영했습니다.")
+        applied.append("예상은 막판 RP 상승")
+    if applied:
+        notes.append(", ".join(applied) + "을 반영했습니다.")
     if data.get('source') == 'global':
         notes.append("통합 순위표의 아시아1 계정으로 계산했습니다.")
     if labs_cut.stale(data):

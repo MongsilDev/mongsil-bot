@@ -281,7 +281,7 @@ async def create_season_layout(season_info: Optional[SeasonInfo], patches: Seque
         head += f" | {(now.date() - start.date()).days + 1}일째"
     lines = [f"### {title}", head, f"-# {_day(start)} ~ {_day(end)}"]
     if coming := next((p for p in [*in_season, *guesses] if p.applied > now), None):
-        lines.append(f"-# 다음 패치 {coming.version} {_day(coming.applied)}" + (" 예상" if coming in guesses else ""))
+        lines.append(f"-# 다음 패치 {coming.version} | {_day(coming.applied)}" + (" 예상" if coming in guesses else ""))
     children = [ui.TextDisplay("\n".join(lines))]
     chart = await cards.render(cards.season_chart, start, end, now, [(p.applied, p.version) for p in in_season],
                                [(p.applied, p.version) for p in guesses])

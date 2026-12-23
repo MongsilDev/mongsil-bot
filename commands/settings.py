@@ -96,7 +96,7 @@ class SettingsView(CooldownLayoutView):
             container.add_item(ui.TextDisplay(f"최근 30일 명령어 **{total:,}**회\n-# {top}"))
         self.add_item(container)
         self.add_item(ui.ActionRow(
-            ui.Button(style=discord.ButtonStyle.secondary, label="명령어 채널, 초대 링크, 이터컷 시각", custom_id="details"),
+            ui.Button(style=discord.ButtonStyle.secondary, label="세부 설정", custom_id="details"),
             ui.Button(style=discord.ButtonStyle.link, label="대시보드",
                       url=f"{config.dashboard_url}/servers/{gid}")))
 
@@ -190,7 +190,7 @@ SCOPE_TYPES = [discord.ChannelType.text, discord.ChannelType.voice, discord.Chan
 
 class DetailsModal(ui.Modal):
     def __init__(self, view: SettingsView, guild: discord.Guild):
-        super().__init__(title="명령어 채널, 초대 링크, 이터컷 시각", timeout=config.view_timeout_interactive)
+        super().__init__(title="세부 설정", timeout=config.view_timeout_interactive)
         self.view = view
         gid = view.guild_id
         stored = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'only' else []
