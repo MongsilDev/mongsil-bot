@@ -17,7 +17,7 @@
       </a>
     </div>
     {% set people = user_count|compact %}
-    <p class="reach">서버 {{ num(guild_count, '개') }}, 멤버 합계 {% if people.endswith('만') %}<span class="n">{{ people[:-1] }}</span><span class="u">만 명</span>{% else %}{{ num(user_count, '명') }}{% endif %}, {{ num(days, '일') }}째 운영 중</p>
+    <p class="reach">서버 {{ num(guild_count, '개') }}, 멤버 {% if people.endswith('만') %}<span class="n">{{ people[:-1] }}</span><span class="u">만 명</span>{% else %}{{ num(user_count, '명') }}{% endif %}</p>
   </div>
 </section>
 
@@ -48,21 +48,17 @@
   <div class="sec-head">
     <h2 id="manage-title">서버 관리</h2>
   </div>
-  <ul class="manage-list">
-    <li><b>알림</b><span>새소식, 패치노트, E스포츠, 이벤트, 공식 방송, 개발 일지, 매일 이터컷, 멤버 입퇴장, 환영 메시지</span></li>
-    <li><b>경기 결과</b><span>선택한 채널에 멤버의 랭크 게임 결과 게시</span></li>
-    <li><b>이모지 확대</b><span>커스텀 이모지 하나만 보낸 메시지를 큰 이미지로 바꿈</span></li>
-    <li><b>입장 역할</b><span>새로 들어온 멤버에게 역할 지급</span></li>
-    <li><b>오래된 초대 링크 정리</b><span>정한 기간이 지난 초대 링크를 1시간마다 삭제</span></li>
-    <li><b>명령어 채널</b><span>선택한 채널에서만 명령어 사용</span></li>
-  </ul>
+  <dl class="manage-list">
+    <div><dt>알림</dt><dd>새소식, 패치노트, E스포츠, 이벤트, 공식 방송, 개발 일지, 매일 이터컷, 경기 결과, 멤버 입퇴장, 환영 메시지</dd></div>
+    <div><dt>설정</dt><dd>이모지 확대, 입장 역할, 오래된 초대 링크 정리, 명령어 채널</dd></div>
+  </dl>
 </section>
 
 {% if live %}
 <section class="now" aria-labelledby="now-title">
   <div class="sec-head">
     <h2 id="now-title">지금 이터널 리턴</h2>
-    <p class="sec-meta">아시아1{% if live.season_name %}, {{ live.season_name }}{% endif %}{% if stamp %}, {{ stamp }} 갱신{% endif %}</p>
+    <p class="sec-meta">아시아1{% if stamp %}, {{ stamp }}{% endif %}</p>
   </div>
   <dl class="now-grid{% if live.players is defined %} has-live{% endif %}">
     {% if live.players is defined %}
@@ -97,9 +93,6 @@
     <div class="now-row">
       <dt>시즌 종료</dt>
       <dd class="now-value"><span class="n">{{ 'D-' ~ live.season_days if live.season_days > 0 else 'D-day' }}</span></dd>
-      <dd class="season">
-        <span>{{ live.season_start.month }}월 {{ live.season_start.day }}일부터 {{ live.season_end.month }}월 {{ live.season_end.day }}일까지</span>
-      </dd>
     </div>
     {% endif %}
   </dl>

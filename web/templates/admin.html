@@ -17,19 +17,19 @@
   <div class="score-cell">
     <dt>오늘 명령어</dt>
     <dd class="score-value">{{ num(usage.today.value, '회') }}</dd>
-    <dd class="stat-note"><span class="line">어제 이 시각 {{ usage.today.same_time|number }}회</span><span class="line">어제 하루 {{ usage.today.yesterday|number }}회</span></dd>
+    <dd class="stat-note">어제 이 시각 {{ usage.today.same_time|number }}회</dd>
   </div>
   {% for label, item, unit in [('30일 명령어', usage.commands, '회'), ('30일 사용자', usage.users, '명'), ('30일 이모지 확대', usage.zooms, '회')] %}
   <div class="score-cell">
     <dt>{{ label }}</dt>
     <dd class="score-value">{{ num(item.value, unit) }}</dd>
-    <dd class="stat-note">{% if item.delta %}이전 30일보다 <span class="delta delta-{{ item.delta.dir }}">{{ item.delta.text }}</span>{% elif item.since %}{{ item.since|mdate }}부터 기록{% endif %}</dd>
+    <dd class="stat-note">{% if item.delta %}<span class="delta delta-{{ item.delta.dir }}">{{ item.delta.text }}</span>{% elif item.since %}{{ item.since|mdate }}부터 기록{% endif %}</dd>
   </div>
   {% endfor %}
   <div class="score-cell{% if error_rate >= 3 %} is-alert{% endif %}">
     <dt>오류율</dt>
     <dd class="score-value"><span class="n">{{ '%.1f'|format(error_rate) }}</span><span class="u">%</span></dd>
-    <dd class="stat-note"><span class="line">오류 {{ errors|number }}회</span>{% if down %}<span class="line">점검 중 실패 {{ down|number }}회 제외</span>{% endif %}</dd>
+    <dd class="stat-note">오류 {{ errors|number }}회</dd>
   </div>
 </dl>
 
@@ -62,7 +62,6 @@
       </tbody>
     </table>
   </div>
-  {% if commands|selectattr('p95', 'none')|list %}<p class="table-note">느린 5%는 응답 기록이 100회 이상인 명령어에만 표시합니다.</p>{% endif %}
   {% else %}
   <p class="empty">기록 없음</p>
   {% endif %}
@@ -71,7 +70,7 @@
 
 <div>
   <section class="block" aria-labelledby="top-title">
-    <div class="sec-head"><h2 id="top-title">많이 쓰는 서버</h2><p class="sec-meta">30일 명령어 순</p></div>
+    <div class="sec-head"><h2 id="top-title">많이 쓰는 서버</h2><p class="sec-meta">최근 30일</p></div>
     {% if top_guilds %}
     <ol class="rank-list">
       {% for g in top_guilds %}
@@ -92,7 +91,7 @@
   </section>
 
   <section class="block" aria-labelledby="ev-title">
-    <div class="sec-head"><h2 id="ev-title">서버 변동</h2><p class="sec-meta">최근 {{ events|length }}건</p></div>
+    <div class="sec-head"><h2 id="ev-title">서버 변동</h2></div>
     {% if events %}
     <ul class="timeline">
       {% for e in events %}

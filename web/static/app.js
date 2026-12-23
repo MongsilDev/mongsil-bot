@@ -85,6 +85,7 @@ for (const select of document.querySelectorAll('select[data-key]')) {
         const hour = select.closest('.controls').querySelector('[data-key="cut_hour"]');
         hour.disabled = select.value === '0';
       }
+      if (select.dataset.key === 'welcome_channel') select.closest('.setting').querySelector('.text-setting').hidden = select.value === '0';
     } catch (e) {
       select.value = select.dataset.saved;
       showState(select, failText(e), 'error');

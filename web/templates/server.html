@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_chart.html" import guild_icon, stat, trend, num %}
-{% macro scope(key, label, mode, chosen, modes, groups) %}
+{% macro scope(key, label, mode, chosen, modes, groups, note='') %}
 <fieldset class="scope" data-scope="{{ key }}">
   <legend class="visually-hidden">{{ label }}</legend>
   <div class="seg">
@@ -9,6 +9,7 @@
     {% endfor %}
   </div>
   <div class="picker"{% if mode in ('all', 'off') %} hidden{% endif %}>
+    {% if note %}<p class="picker-note">{{ note }}</p>{% endif %}
     <input class="picker-filter" type="search" placeholder="채널 이름 검색" aria-label="채널 이름 검색" autocomplete="off">
     <div class="picker-list">
       {% for g in groups %}
@@ -65,14 +66,16 @@
         </div>
         <button type="button" class="switch" role="switch" aria-checked="{{ 'true' if zoom_enabled else 'false' }}" aria-labelledby="zoom-label" data-url="/servers/{{ guild.id }}/emoji-zoom"{% if not can_webhook and not zoom_enabled %} disabled{% endif %}></button>
         {{ scope('zoom_scope', '이모지 확대를 쓸 채널', zoom_mode, zoom_channels, [('all', '모든 채널'), ('only', '선택한 채널만'), ('except', '선택한 채널 제외')], scope_channels) }}
-        <ul class="perms" aria-label="필요한 봇 권한">
-          {% for name, ok, use, required in permissions %}
-          <li class="{{ 'ok' if ok else ('miss' if required else 'opt') }}" title="{{ use }}">
+        {% if not permissions|map(attribute=1)|min %}
+        <ul class="perms" aria-label="없는 봇 권한">
+          {% for name, ok, use, required in permissions if not ok %}
+          <li class="{{ 'miss' if required else 'opt' }}" title="{{ use }}">
             <span class="perm-mark" aria-hidden="true"></span>{{ name }}{% if not required %}<span class="perm-opt">선택 사항</span>{% endif %}
-            <span class="visually-hidden">{{ use }}, {{ '있음' if ok else '없음' }}</span>
+            <span class="visually-hidden">{{ use }}, 없음</span>
           </li>
           {% endfor %}
         </ul>
+        {% endif %}
         {% if not can_webhook %}
         <p class="notice">몽실봇에 웹후크 관리 권한이 없습니다.<br>몽실봇 역할에 권한을 준 뒤 새로고침하면 켤 수 있습니다.</p>
         {% elif zoom_blocked %}
@@ -84,9 +87,8 @@
       <div class="setting" data-setting>
         <div class="setting-text">
           <h3 id="command_scope-label">명령어 채널</h3>
-          <p>서버 관리 권한이 있는 멤버는 어느 채널에서나 사용 가능</p>
         </div>
-        {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')], scope_channels) }}
+        {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')], scope_channels, '서버 관리 권한이 있는 멤버는 어느 채널에서나 사용 가능') }}
         <p class="save-state" role="status"></p>
       </div>
 
@@ -105,7 +107,6 @@
       <div class="setting" data-setting>
         <div class="setting-text">
           <h3 id="join_roles-label">입장 역할</h3>
-          <p>새로 들어온 멤버에게 역할 지급</p>
         </div>
         <div class="rolepick" role="group" aria-labelledby="join_roles-label" data-roles data-limit="{{ role_limit }}">
           {% for r in roles if r.picked %}
@@ -136,7 +137,6 @@
       <div class="setting" data-setting>
         <div class="setting-text">
           <h3 id="invite_days-label">오래된 초대 링크 정리</h3>
-          <p>정한 기간이 지난 초대 링크를 1시간마다 삭제</p>
         </div>
         <select class="select" data-key="invite_days" aria-labelledby="invite_days-label"{% if not can_invites and not invite_days %} disabled{% endif %}>
           {% for d in invite_options %}
@@ -180,7 +180,7 @@
           {% endif %}
         </div>
         {% if a.key == 'welcome_channel' %}
-        <div class="text-setting" data-text="welcome_text">
+        <div class="text-setting" data-text="welcome_text"{% if not a.channel %} hidden{% endif %}>
           <textarea rows="3" maxlength="{{ welcome_max }}" aria-labelledby="{{ a.key }}-label">{{ welcome_text }}</textarea>
           <button type="button" class="btn btn-small" disabled>저장</button>
         </div>
