@@ -109,6 +109,7 @@ class ERClient(commands.Bot):
             "commands.info",
             "commands.rank",
             "commands.rating",
+            "commands.recap",
             "commands.character",
             "commands.account",
             "commands.alerts",

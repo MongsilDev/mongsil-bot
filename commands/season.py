@@ -173,6 +173,11 @@ def _parse_season_date(date_str: str) -> Optional[datetime]:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=KST)
 
+
+async def season_period(season_id: int) -> Tuple[Optional[datetime], Optional[datetime]]:
+    season = await fetch_season_data(season_id) or {}
+    return _parse_season_date(season.get('seasonStart') or ''), _parse_season_date(season.get('seasonEnd') or '')
+
 FRESH_DAYS = 3
 
 
