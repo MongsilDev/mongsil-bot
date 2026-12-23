@@ -114,7 +114,8 @@ class Character(commands.Cog):
         combo = pick(실험체)
         view, message = await send_card(interaction, "실험체 조회 중",
                                         CharacterView(combo, interaction.user.id).build, fast_reply=0)
-        view.message = message
+        if view is not None:
+            view.message = message
 
     @character_command.autocomplete('실험체')
     async def suggest(self, interaction: discord.Interaction, current: str) -> List[app_commands.Choice[str]]:
