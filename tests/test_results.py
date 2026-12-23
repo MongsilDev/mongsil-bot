@@ -34,7 +34,10 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
             guild_settings.put(gid, 'result_channels', [CHANNEL[gid]])
         for user, uid in ((7, 'u7'), (8, 'u7'), (9, 'u9')):
             accounts.save(user, uid, 'foo')
-        self.guilds = {g: SimpleNamespace(id=g, unavailable=False, get_member=lambda uid: True) for g in (GUILD, OTHER)}
+        # 채널과 그 채널을 볼 수 없는 유저의 쌍
+        self.hidden = set()
+        self.guilds = {g: SimpleNamespace(id=g, unavailable=False, get_member=lambda uid: uid, get_channel=lambda c: SimpleNamespace(
+            permissions_for=lambda m: SimpleNamespace(view_channel=(c, m) not in self.hidden))) for g in (GUILD, OTHER)}
         self.reply = {'code': 200, 'message': 'Success', 'userGames': []}
         self.client = mock.Mock(get_guild=self.guilds.get, api_client=SimpleNamespace(get=mock.AsyncMock(side_effect=self.answer)))
         self.cog = results.Results(self.client)
@@ -111,6 +114,23 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         await self.poll(game(12))
         self.post.assert_not_awaited()
         self.assertIsNone(result_feeds.get(300, 7))
+
+    async def test_member_who_cannot_view_channel_is_skipped(self):
+        self.enable((GUILD, 7), (OTHER, 7))
+        self.hidden = {(300, 7)}
+        await self.poll(game(12))
+        self.assertEqual([c.args[1] for c in self.post.await_args_list], [400])
+        self.hidden.clear()
+        await self.poll(game(12))
+        self.assertEqual([c.args[1] for c in self.post.await_args_list], [400, 300])
+
+    async def test_left_member_of_lost_account_is_removed(self):
+        self.enable((GUILD, 7), (OTHER, 7))
+        self.guilds[GUILD].get_member = lambda uid: None
+        self.guilds[GUILD].fetch_member = mock.AsyncMock(side_effect=discord.NotFound(mock.Mock(status=404, reason=''), ''))
+        with mock.patch.object(account, 'with_account', mock.AsyncMock(side_effect=NotFoundError('없음'))):
+            await self.poll()
+        self.assertEqual((result_feeds.get(300, 7), result_feeds.get(400, 7)), (None, 'all'))
 
     async def test_removed_guild_is_forgotten(self):
         self.enable((GUILD, 7), (OTHER, 7))

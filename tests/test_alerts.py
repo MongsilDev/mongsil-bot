@@ -387,6 +387,35 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guild_settings.get(GUILD, 'cut_hour'), 21)
         self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['매일 이터컷 시각: 오후 9시'])
 
+    @mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
+    async def test_keeps_changes_made_while_open(self):
+        self.channels[302] = helpers.FakeChannel(302, self.guild)
+        for key in ('command', 'result'):
+            guild_settings.put(GUILD, f'{key}_mode', 'only')
+            guild_settings.put(GUILD, f'{key}_channels', [300])
+        modal = self.modal(channels=[300], results=[300], days='3')
+        for key in ('command', 'result'):
+            guild_settings.put(GUILD, f'{key}_channels', [300, 302])
+        result_feeds.put(GUILD, 302, 7, 'all')
+        await modal.on_submit(self.interaction())
+        self.assertEqual((guild_settings.get(GUILD, 'command_channels'), guild_settings.result_channels(GUILD)), ([300, 302], [300, 302]))
+        self.assertEqual(result_feeds.get(302, 7), 'all')
+        self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['초대 링크 정리: 3일'])
+        # 바꾸지 않은 항목은 그사이 다른 관리자가 끈 값을 따름
+        modal = self.modal(channels=[300, 302], results=[300, 302], days='3')
+        guild_settings.put(GUILD, 'invite_days', 0)
+        guild_settings.put(GUILD, 'result_channels', [302])
+        await modal.on_submit(self.interaction())
+        self.assertEqual((guild_settings.get(GUILD, 'invite_days'), guild_settings.result_channels(GUILD)), (0, [302]))
+
+    async def test_failed_save_logs_what_was_saved(self):
+        put = guild_settings.put
+        with mock.patch.object(guild_settings, 'put', side_effect=lambda g, k, v: k != 'invite_days' and put(g, k, v)):
+            interaction = self.interaction()
+            await self.modal(channels=[300], days='3').on_submit(interaction)
+        interaction.response.send_message.assert_awaited_once()
+        self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['명령어 채널: #채널300만'])
+
     async def test_all_mode_keeps_dashboard_list(self):
         guild_settings.put(GUILD, 'command_mode', 'all')
         guild_settings.put(GUILD, 'command_channels', [300])

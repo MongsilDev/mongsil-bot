@@ -211,6 +211,17 @@ class MembersModalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guild_settings.get(GUILD, 'welcome_text'), '')
         self.assertIsNone(db.execute("SELECT 1 FROM settings_log").fetchone())
 
+    async def test_keeps_changes_made_while_open(self):
+        guild_settings.put(GUILD, 'alert_join', 300)
+        modal = self.modal(join=300, leave=300)
+        self.channels[302] = helpers.FakeChannel(302, self.guild)
+        guild_settings.put(GUILD, 'alert_join', 302)
+        guild_settings.put(GUILD, 'welcome_channel', 302)
+        guild_settings.put(GUILD, 'welcome_text', '어서 오세요')
+        await modal.on_submit(self.interaction())
+        self.assertEqual([guild_settings.get(GUILD, k) for k in ('alert_join', 'alert_leave', 'welcome_channel', 'welcome_text')],
+                         [302, 300, 302, '어서 오세요'])
+
     async def test_refuses_without_bot_permission(self):
         await self.modal(welcome=301).on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'welcome_channel'), 0)

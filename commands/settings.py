@@ -220,18 +220,18 @@ class DetailsModal(ui.Modal):
         self.view = view
         gid = view.guild_id
         stored = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'only' else []
-        shown = [c for c in stored if guild.get_channel(c)]
-        # 선택 메뉴 기본값은 25개까지라 넘친 채널은 제출 때 그대로 둠
-        self.overflow = set(shown[25:])
+        # 창을 연 뒤 다른 곳에서 바뀐 값을 되돌리지 않게, 저장할 때 처음 표시한 값과 달라진 것만 바꿈
+        self.shown = [c for c in stored if guild.get_channel(c)][:25]
+        self.shown_results = [c for c in guild_settings.result_channels(gid) if guild.get_channel(c)][:25]
         self.channels = ui.ChannelSelect(
             channel_types=SCOPE_TYPES, placeholder="모든 채널", min_values=0, max_values=25, required=False,
             default_values=[discord.SelectDefaultValue(id=c, type=discord.SelectDefaultValueType.channel)
-                            for c in shown[:25]])
+                            for c in self.shown])
         self.results = ui.ChannelSelect(
             channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="끔", min_values=0, max_values=25,
             required=False, default_values=[discord.SelectDefaultValue(id=c, type=discord.SelectDefaultValueType.channel)
-                                            for c in guild_settings.result_channels(gid) if guild.get_channel(c)][:25])
-        days = guild_settings.get(gid, 'invite_days')
+                                            for c in self.shown_results])
+        self.days = days = guild_settings.get(gid, 'invite_days')
         self.invite_days = ui.RadioGroup(options=[
             discord.RadioGroupOption(label=f"{d}일 지난 링크" if d else "끔", value=str(d), default=d == days)
             for d in guild_settings.INVITE_DAYS])
@@ -246,33 +246,38 @@ class DetailsModal(ui.Modal):
         if not interaction.permissions.manage_guild:
             await view.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
             return
-        days = int(self.invite_days.value or 0)
-        if days and days != guild_settings.get(gid, 'invite_days') and not guild.me.guild_permissions.manage_guild:
+        old_days, days = guild_settings.get(gid, 'invite_days'), int(self.invite_days.value or 0)
+        if days == self.days:
+            days = old_days
+        if days and days != old_days and not guild.me.guild_permissions.manage_guild:
             await view.refuse(interaction, "몽실봇에 서버 관리 권한이 없어 초대 링크를 정리할 수 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
             return
         old_mode, old_ids = guild_settings.get(gid, 'command_mode'), guild_settings.get(gid, 'command_channels')
-        # 요청자가 볼 수 없어 선택 메뉴에 없던 채널은 저장된 값을 그대로 둠
-        kept = {c for c in old_ids if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel} \
-            if old_mode == 'only' else set()
-        picked = {c.id for c in self.channels.values}
-        if picked:
-            mode, ids = 'only', sorted(picked | kept | self.overflow)
-        elif old_mode == 'only':
-            mode, ids = 'all', []
-        else:
-            # 모든 채널 모드에서 대시보드가 남긴 목록은 건드리지 않음
+
+        def visible(ids: List[int]) -> set:
+            """요청자가 볼 수 없는 채널은 선택 메뉴에 없어 저장된 값을 그대로 둠"""
+            return {c for c in ids if (ch := guild.get_channel(c)) and ch.permissions_for(member).view_channel}
+
+        def merged(old: List[int], shown: set, picked: set) -> List[int]:
+            return sorted({c for c in old if guild.get_channel(c)} - (shown - picked) | (picked - shown))
+
+        shown, picked = visible(self.shown), {c.id for c in self.channels.values}
+        if picked == shown:
             mode, ids = old_mode, old_ids
+        elif picked:
+            mode, ids = 'only', merged(old_ids if old_mode == 'only' else self.shown, shown, picked) or sorted(picked)
+        else:
+            mode, ids = 'all', []
         old_results = guild_settings.result_channels(gid)
-        on = {c.id for c in self.results.values}
-        for channel in map(guild.get_channel, on - set(old_results)):
+        shown, on = visible(self.shown_results), {c.id for c in self.results.values}
+        for channel in map(guild.get_channel, on - shown - set(old_results)):
             if not isinstance(channel, discord.TextChannel):
                 await view.refuse(interaction, "일반 채널이나 공지 채널을 선택해주세요.")
                 return
             if missing := channel_ok(channel, True):
                 await view.refuse(interaction, f"몽실봇에 #{channel.name} 채널의 {', '.join(missing)} 권한이 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
                 return
-        unseen = {c for c in old_results if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel}
-        results = sorted(on | unseen | set([c for c in old_results if guild.get_channel(c)][25:]))
+        results = old_results if on == shown else merged(old_results, shown, on)
         names = ", ".join(f"#{c.name}" for c in self.channels.values)
         changes = [
             ([('command_mode', mode), ('command_channels', ids)], f"명령어 채널: {f'{names}만' if mode == 'only' else '모든 채널'}"),
@@ -282,12 +287,12 @@ class DetailsModal(ui.Modal):
             ([('invite_days', days)], f"초대 링크 정리: {days}일" if days else "초대 링크 정리: 끔"),
         ]
         changed = [(pairs, text) for pairs, text in changes if any(guild_settings.get(gid, k) != v for k, v in pairs)]
-        if not all(guild_settings.put(gid, k, v) for pairs, _ in changed for k, v in pairs):
-            await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
-            return
-        result_feeds.prune(gid)
-        for _, text in changed:
+        for pairs, text in changed:
+            if not all(guild_settings.put(gid, k, v) for k, v in pairs):
+                await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
+                return
             guild_settings.log(gid, text, member.id, member.display_name, 'discord')
+            result_feeds.prune(gid)
         view.build_layout()
         await interaction.response.edit_message(view=view)
 
@@ -321,17 +326,19 @@ class MembersModal(ui.Modal):
         super().__init__(title="입장과 퇴장", timeout=config.view_timeout_interactive)
         self.view = view
         gid = view.guild_id
-        self.selects = {}
+        self.selects, self.shown = {}, {}
         for key in guild_settings.MEMBER_KEYS:
             current = guild_settings.get(gid, key)
+            self.shown[key] = current if current and guild.get_channel(current) else 0
             self.selects[key] = ui.ChannelSelect(
                 channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="끔",
                 min_values=0, max_values=1, required=False,
                 default_values=[discord.SelectDefaultValue(id=current, type=discord.SelectDefaultValueType.channel)]
-                if current and guild.get_channel(current) else [])
+                if self.shown[key] else [])
             self.add_item(ui.Label(text=guild_settings.CHANNEL_NAMES[key], component=self.selects[key]))
+        self.shown['welcome_text'] = guild_settings.get(gid, 'welcome_text')
         self.text = ui.TextInput(style=discord.TextStyle.paragraph, max_length=WELCOME_MAX, required=False,
-                                 default=guild_settings.get(gid, 'welcome_text') or WELCOME_DEFAULT)
+                                 default=self.shown['welcome_text'] or WELCOME_DEFAULT)
         self.add_item(ui.Label(text="환영 문구", component=self.text))
 
     @handle_errors(replace=False)
@@ -345,6 +352,8 @@ class MembersModal(ui.Modal):
         for key, select in self.selects.items():
             stored = guild_settings.get(gid, key)
             channel = select.values[0] if select.values else None
+            if (channel.id if channel else 0) == self.shown[key]:
+                continue
             if channel is None:
                 # 요청자가 볼 수 없어 선택 메뉴에 없던 채널은 그대로 둠
                 old = guild.get_channel(stored) if stored else None
@@ -367,12 +376,12 @@ class MembersModal(ui.Modal):
             changes.append((key, target.id, f"{label}: #{target.name}"))
         text = (self.text.value or '').strip()
         text = '' if text == WELCOME_DEFAULT else text
-        if text != guild_settings.get(gid, 'welcome_text'):
+        if text not in (self.shown['welcome_text'], guild_settings.get(gid, 'welcome_text')):
             changes.append(('welcome_text', text, "환영 문구 변경" if text else "환영 문구: 기본값"))
-        if not all(guild_settings.put(gid, k, v) for k, v, _ in changes):
-            await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
-            return
-        for _, _, line in changes:
+        for key, value, line in changes:
+            if not guild_settings.put(gid, key, value):
+                await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
+                return
             guild_settings.log(gid, line, member.id, member.display_name, 'discord')
         view.build_layout()
         await interaction.response.edit_message(view=view)

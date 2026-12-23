@@ -51,8 +51,10 @@ class ResultFeedRowTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(guild_settings.put, guild, 'result_mode', 'off')
             self.addCleanup(guild_settings.put, guild, 'result_channels', [])
         self.addCleanup(result_feeds.remove_user, 7)
-        other = SimpleNamespace(name='옆집', get_channel=lambda c: SimpleNamespace(name='전적'))
-        self.client = mock.Mock(get_guild=lambda g: other)
+        self.perms = discord.Permissions(view_channel=True)
+        channel = SimpleNamespace(name='전적', permissions_for=lambda m: self.perms)
+        self.other = SimpleNamespace(name='옆집', get_channel=lambda c: channel, get_member=lambda uid: uid)
+        self.client = mock.Mock(get_guild=lambda g: self.other)
 
     async def card(self):
         with mock.patch.object(account, 'account_summary', mock.AsyncMock(return_value=('요약', None))):
@@ -80,6 +82,19 @@ class ResultFeedRowTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(account, 'account_summary', mock.AsyncMock(return_value=('요약', None))):
             await self.off(view)[1].callback(interaction)
         self.assertEqual((result_feeds.get(100, 7), result_feeds.get(200, 7)), ('top3', None))
+
+    async def test_channel_name_needs_current_access(self):
+        result_feeds.put(2, 200, 7, 'all')
+        self.other.get_member = lambda uid: None
+        self.other.fetch_member = mock.AsyncMock(return_value=7)
+        self.assertIn('옆집 #전적', helpers.text_of(await self.card()))
+        self.perms = discord.Permissions.none()
+        for found in ({'return_value': 7}, {'side_effect': discord.NotFound(mock.Mock(status=404, reason=''), '')}):
+            self.other.fetch_member = mock.AsyncMock(**found)
+            text = helpers.text_of(await self.card())
+            self.assertIn('다른 서버\n-# 모든 게임', text)
+            self.assertNotIn('옆집', text)
+            self.assertNotIn('전적', text)
 
 
 if __name__ == '__main__':

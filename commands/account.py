@@ -9,7 +9,7 @@ from discord.ext import commands
 from client import ERClient
 from utils import accounts, app_emojis, lookups, result_feeds, visual
 from utils.config import config
-from utils.errors import APIError, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
+from utils.errors import APIError, DISCORD_ERRORS, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, send_card, sent_message
 
 # 닉네임, uid, 등록한 디스코드 유저 ID
@@ -60,13 +60,21 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
     return "\n".join(lines), TierSystem.get_tier_icon(tier)
 
 
-def feed_place(client: ERClient, guild_id: int, channel_id: int, here: Optional[int]) -> str:
+async def feed_place(client: ERClient, user_id: int, guild_id: int, channel_id: int, here: Optional[int]) -> str:
     """결과 알림 채널. 다른 서버의 채널 멘션은 이름이 보이지 않아 서버와 채널 이름을 글로 씀"""
     if guild_id == here:
         return f"<#{channel_id}>"
     guild = client.get_guild(guild_id)
     channel = guild and guild.get_channel(channel_id)
-    return discord.utils.escape_markdown(f"{guild.name} #{channel.name}") if channel else "다른 서버"
+    if channel:
+        try:
+            member = guild.get_member(user_id) or await guild.fetch_member(user_id)
+        except DISCORD_ERRORS:
+            member = None
+        # 알림을 켠 뒤 서버를 나갔거나 채널을 볼 수 없게 된 유저에게 지금 이름을 알리지 않음
+        if member and channel.permissions_for(member).view_channel:
+            return discord.utils.escape_markdown(f"{guild.name} #{channel.name}")
+    return "다른 서버"
 
 
 async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] = None) -> ui.LayoutView:
@@ -130,7 +138,7 @@ async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] =
 
     remove.callback = confirm
 
-    def feed(guild: int, channel: int, mode: str) -> ui.Section:
+    async def feed(guild: int, channel: int, mode: str) -> ui.Section:
         off = ui.Button(style=discord.ButtonStyle.secondary, label="끄기")
 
         async def stop(interaction: discord.Interaction):
@@ -141,15 +149,15 @@ async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] =
             await keep(interaction)
 
         off.callback = stop
-        return ui.Section(ui.TextDisplay(f"**경기 결과 알림** {feed_place(client, guild, channel, guild_id)}\n-# {result_feeds.MODES[mode]}"),
-                          accessory=off)
+        place = await feed_place(client, user_id, guild, channel, guild_id)
+        return ui.Section(ui.TextDisplay(f"**경기 결과 알림** {place}\n-# {result_feeds.MODES[mode]}"), accessory=off)
 
     dakgg = ui.Button(style=discord.ButtonStyle.link, label="DAK.GG",
                       url=f"https://dak.gg/er/players/{quote(nickname)}")
     view.add_item(ui.Container(
         top,
         ui.Separator(),
-        *(feed(row['guild_id'], row['channel_id'], row['mode']) for row in result_feeds.of_user(user_id)[:MAX_FEEDS]),
+        *[await feed(row['guild_id'], row['channel_id'], row['mode']) for row in result_feeds.of_user(user_id)[:MAX_FEEDS]],
         ui.ActionRow(change, *clear, remove, dakgg),
         accent_colour=visual.tier_colour(icon) if icon else visual.colour('info'),
     ))

@@ -229,6 +229,10 @@ class Results(commands.Cog):
         except NotFoundError as e:
             self.lost.add(uid)
             logger.warning(f"결과 알림 계정 조회 불가: {e}")
+            for guild_id in dict.fromkeys(f.guild_id for f in feeds):
+                guild = self.client.get_guild(guild_id)
+                if guild and not guild.unavailable:
+                    await self.present(guild, list({f.user_id: f for f in feeds if f.guild_id == guild_id}.values()))
             return None
         self.lost.discard(uid)
         views: Dict[int, ui.LayoutView] = {}
@@ -292,19 +296,22 @@ class Results(commands.Cog):
         logger.warning(f"경기 결과 끔: {guild_id} {reason}")
 
     async def present(self, guild: discord.Guild, feeds: List[Feed]) -> List[Feed]:
-        """봇이 꺼진 동안 서버를 나간 멤버는 지움"""
+        """지금 채널을 볼 수 있는 멤버. 봇이 꺼진 동안 서버를 나간 멤버는 지움"""
         kept = []
         for feed in feeds:
-            if not guild.get_member(feed.user_id):
+            member, channel = guild.get_member(feed.user_id), guild.get_channel(feed.channel_id)
+            if not member:
                 try:
-                    await guild.fetch_member(feed.user_id)
+                    member = await guild.fetch_member(feed.user_id)
                 except discord.NotFound:
                     result_feeds.remove_member(guild.id, feed.user_id)
                     continue
                 except DISCORD_ERRORS as e:
                     logger.warning(f"결과 알림 멤버 확인 실패: {guild.id} {type(e).__name__}: {e}")
                     continue
-            kept.append(feed)
+            # 삭제된 채널은 post()에서 끔
+            if channel is None or channel.permissions_for(member).view_channel:
+                kept.append(feed)
         return kept
 
     @commands.Cog.listener()
