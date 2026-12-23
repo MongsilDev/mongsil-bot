@@ -36,6 +36,7 @@ class Combo(NamedTuple):
     win: float
     pick: float
     caution: str
+    loadout: Tuple[Tuple[str, str], ...] = ()
 
     @property
     def title(self) -> str:
@@ -55,6 +56,16 @@ class Mate(NamedTuple):
 
 
 _built: Dict[str, tuple] = {}
+
+
+def _loadout(c: dict) -> Tuple[Tuple[str, str], ...]:
+    """상위 1,000명이 가장 많이 쓴 핵심 특성과 전술 스킬. 항목은 이름과 비율"""
+    found = []
+    for label, key in (('핵심 특성', 'traits'), ('전술 스킬', 'tac')):
+        used = max(c.get(key) or [], key=lambda t: t[2], default=None)
+        if used and c.get('dn'):
+            found.append((label, f"{used[0]} {used[2] / c['dn'] * 100:.0f}%"))
+    return tuple(found)
 
 
 def _views(data: dict) -> List[dict]:
@@ -77,7 +88,7 @@ def combos() -> List[Combo]:
                 # 기록이 모이기 전 패치에 새로 나온 실험체는 그 패치 기록으로 채움
                 found.setdefault((c['char'], c['weapon']), Combo(
                     c['char'], c['weapon'], c['key'], c['name'], c['weaponName'], view['label'], c['grade'], c['n'], c['place'],
-                    c['win'], c['pick'], '기록 적음' if c['n'] < thin else '소수 유저' if c['ep'] < few else ''))
+                    c['win'], c['pick'], '기록 적음' if c['n'] < thin else '소수 유저' if c['ep'] < few else '', _loadout(c)))
         _built['tier'] = (data, sorted(found.values(), key=lambda c: -c.games))
     return _built['tier'][1]
 

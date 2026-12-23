@@ -37,7 +37,7 @@ def head_line(combo: Combo) -> str:
 
 
 def stat_items(combo: Combo) -> List[tuple]:
-    return [('평균 순위', f'{combo.place:.2f}'), ('승률', f'{combo.win:.1f}%'), ('픽률', f'{combo.pick:.2f}%')]
+    return [('평균 순위', f'{combo.place:.2f}위'), ('승률', f'{combo.win:.1f}%'), ('픽률', f'{combo.pick:.2f}%')]
 
 
 def gain_text(mate: Mate) -> str:
@@ -56,21 +56,22 @@ class CharacterView(CooldownLayoutView):
         mates, season = labs_tier.mates(combo)
         art, *faces = await asyncio.gather(cards.labs_image(f'half/{combo.key}.v1'),
                                            *(cards.labs_image(f'char/{m.key}.v2') for m in mates))
-        image = await cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), season,
-                                   [(m.weapon_name, m.name, gain_text(m), face) for m, face in zip(mates, faces)], art)
+        image, below = await asyncio.gather(
+            cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), combo.loadout, art),
+            cards.render(cards.mates_card, combo.grade, season,
+                         [(m.weapon_name, m.name, gain_text(m), face) for m, face in zip(mates, faces)]) if mates else asyncio.sleep(0))
         # 그리는 동안 다른 무기를 눌렀으면 나중에 누른 쪽만 반영
         if self.combo != combo:
             return self
         self.clear_items()
-        if image:
-            alt = [combo.title, head_line(combo), f'{combo.grade} 티어', *(f'{k} {v}' for k, v in stat_items(combo)),
-                   *(f'{m.weapon_name} {m.name} {gain_text(m)}' for m in mates)]
-            self.add_item(ui.MediaGallery(discord.MediaGalleryItem(
-                visual.attach(self, 'character.webp', image), description=", ".join(alt))))
+        visual.attached(self).clear()
+        if image and (below or not mates):
+            for name, data in (('character.webp', image), ('mates.webp', below)):
+                if data:
+                    self.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(self, name, data))))
         else:
-            visual.attached(self).clear()
             items = [ui.TextDisplay(f"### {combo.title}\n-# {head_line(combo)}"),
-                     ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어", *(f'{k} **{v}**' for k, v in stat_items(combo))]))]
+                     ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어", *(f'{k} **{v}**' for k, v in (*stat_items(combo), *combo.loadout))]))]
             if mates:
                 items += [ui.Separator(), ui.TextDisplay("\n".join(
                     [f"같이하면 순위가 높은 실험체\n-# {season}", *(f'{m.weapon_name} {m.name} **{gain_text(m)}**' for m in mates)]))]

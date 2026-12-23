@@ -201,42 +201,64 @@ def rank_card(nickname: str, tier: str, icon: str, mmr: int, line: str, ratio: O
     return card.bytes('WEBP')
 
 
-def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], season: str,
-                   mates: Sequence[Tuple[str, str, str, Optional[bytes]]], art: Optional[bytes]) -> bytes:
-    """mates는 무기, 이름, 순위 차이 문구, 얼굴 그림"""
-    base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
-    bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
-    soft, top = mix(bg, INK, .80), 362
-    card = Card(664 if mates else top, bg)
-    gap, title_limit = 24, 370
-    cells = [max(card.width(name, 28, 'Medium'), card.width(value, 38)) for name, value in stats]
-    if art:
-        text = max(sum(cells) + gap * (len(cells) - 1), min(card.width(title, 52), title_limit), card.width(line, 28, 'Medium'))
-        _paste_art(card, art, top, max(374, PAD + text + 8), 80)
-    _brand(card, bg)
-    card.text(PAD, 54, line, 28, soft, 'Medium')
-    card.text(PAD, 120, title, 52, limit=title_limit)
-    width = card.text(PAD - 4, 226, grade, 106, tint, 'ExtraBold')
-    card.text(PAD + 8 + width, 226, '티어', 36)
+def _stats(card: Card, y: float, stats: Sequence[Tuple[str, str]], dim) -> None:
+    """이름과 값을 같은 간격으로 한 줄에. 넘치면 값 글자 축소"""
+    size, room = 38, W - PAD * 2
+    while True:
+        cells = [max(card.width(name, 28, 'Medium'), card.width(value, size)) for name, value in stats]
+        gap = (room - sum(cells)) / max(1, len(cells) - 1)
+        if gap >= 20 or size <= 28:
+            break
+        size -= 1
     x = float(PAD)
     for (name, value), cell in zip(stats, cells):
-        card.text(x, 282, name, 28, soft, 'Medium')
-        card.text(x, 328, value, 38)
-        x += cell + gap
-    if mates:
-        dim = mix(low, INK, .80)
-        card.rect(0, top, W, 664, low)
-        card.text(PAD, 410, '같이하면 순위가 높은 실험체', 28, dim, 'Medium')
-        card.text(W - PAD, 410, season, 28, dim, 'Medium', 'r')
-        cell = (W - PAD * 2) / len(mates)
-        for i, (weapon, name, gain, face) in enumerate(mates):
-            x = PAD + cell * (i + .5)
-            card.dot(x, 482, 47, mix(low, base, .25))
-            if face:
-                card.circle(x, 482, 47, face)
-            card.text(x, 564, weapon, 28, dim, 'Medium', 'm', limit=cell - 8)
-            card.text(x, 598, name, 28, dim, 'Medium', 'm', limit=cell - 8)
-            card.text(x, 640, gain, 32, align='m')
+        card.text(x, y, name, 28, dim, 'Medium')
+        card.text(x, y + 44, value, size)
+        x += cell + min(gap, 110)
+
+
+def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], loadout: Sequence[Tuple[str, str]],
+                   art: Optional[bytes]) -> bytes:
+    """티어와 수치. loadout은 가장 많이 쓰는 특성과 전술 스킬"""
+    base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
+    bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
+    dim, top = mix(low, INK, .80), 246
+    card = Card(top + (202 if loadout else 112), bg)
+    title_limit = 370
+    if art:
+        text = max(min(card.width(title, 52), title_limit), card.width(line, 28, 'Medium'))
+        _paste_art(card, art, top, max(374, PAD + text + 8), 80)
+    _brand(card, bg)
+    card.text(PAD, 52, line, 28, mix(bg, INK, .80), 'Medium')
+    card.text(PAD, 116, title, 52, limit=title_limit)
+    width = card.text(PAD - 4, 218, grade, 106, tint, 'ExtraBold')
+    card.text(PAD + 8 + width, 218, '티어', 36)
+    card.rect(0, top, W, top + 202, low)
+    _stats(card, top + 44, stats, dim)
+    for i, (name, value) in enumerate(loadout):
+        x = PAD + i * (W - PAD * 2) / 2
+        card.text(x, top + 134, name, 28, dim, 'Medium')
+        card.text(x, top + 176, value, 34, limit=300)
+    return card.bytes('WEBP')
+
+
+def mates_card(grade: str, season: str, mates: Sequence[Tuple[str, str, str, Optional[bytes]]]) -> bytes:
+    """mates는 무기, 이름, 순위 차이 문구, 얼굴 그림"""
+    base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
+    low = mix(BLACK, base, .09)
+    dim = mix(low, INK, .80)
+    card = Card(298, low)
+    card.text(PAD, 46, '같이하면 순위가 높은 실험체', 28, dim, 'Medium')
+    card.text(W - PAD, 46, season, 28, dim, 'Medium', 'r')
+    cell = (W - PAD * 2) / len(mates)
+    for i, (weapon, name, gain, face) in enumerate(mates):
+        x = PAD + cell * (i + .5)
+        card.dot(x, 118, 47, mix(low, base, .25))
+        if face:
+            card.circle(x, 118, 47, face)
+        card.text(x, 200, weapon, 28, dim, 'Medium', 'm', limit=cell - 8)
+        card.text(x, 234, name, 28, dim, 'Medium', 'm', limit=cell - 8)
+        card.text(x, 276, gain, 32, align='m')
     return card.bytes('WEBP')
 
 

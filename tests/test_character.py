@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import tempfile
@@ -7,6 +8,7 @@ from unittest import mock
 
 import discord
 import helpers  # noqa: F401
+from PIL import Image
 
 from commands import character
 from utils import cards, errors, labs_cut, labs_tier, visual
@@ -14,7 +16,8 @@ from utils import cards, errors, labs_cut, labs_tier, visual
 
 def combo(char, name, weapon, weapon_name, n, key='Nadine', ep=20, grade='S'):
     return {'char': char, 'key': key, 'name': name, 'weapon': weapon, 'weaponName': weapon_name, 'grade': grade,
-            'n': n, 'ep': ep, 'place': 4.17, 'win': 14.5, 'pick': 2.25}
+            'n': n, 'ep': ep, 'place': 4.17, 'win': 14.5, 'pick': 2.25, 'dn': 200,
+            'traits': [['취약', 3, 20, 1.2, 1], ['흡혈마', 9, 180, None, 2]], 'tac': [['블링크', 9, 150, 1, 30]]}
 
 
 BOW, CROSSBOW = combo(6, '나딘', 7, '활', 337), combo(6, '나딘', 8, '석궁', 743)
@@ -86,10 +89,12 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         view = await character.CharacterView(character.pick('나딘'), 1).build()
         self.assertEqual(labels(view), [('석궁', True), ('활', False), ('Labs 티어', False)])
         self.assertIn('/er/tier/nadine-crossbow', [b.url for b in view.walk_children() if isinstance(b, discord.ui.Button)][-1])
-        self.assertIn('character.webp', visual.attached(view))
+        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(1080, 672), (1080, 447)])
         with mock.patch.object(cards, 'render', mock.AsyncMock(return_value=None)):
             await view.build()
         self.assertEqual(visual.attached(view), {})
+        self.assertIn('핵심 특성 **흡혈마 90%** | 전술 스킬 **블링크 75%**', "\n".join(
+            c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
         self.assertIn('동료1 **0.30위 높음**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
 
     async def test_weapon_button(self):
