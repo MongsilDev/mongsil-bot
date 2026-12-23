@@ -281,6 +281,30 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
                 await self.poll(game(11))
                 self.assertEqual(len(sent), count)
 
+    async def test_new_account_waits_behind_due_accounts(self):
+        self.enable((GUILD, 7), (OTHER, 9))
+        self.cog.check = mock.AsyncMock(return_value=time.time())
+        self.cog.due = {'u7': time.monotonic() - 10}
+        await self.cog.poll()
+        await self.cog.poll()
+        self.assertEqual([c.args[0] for c in self.cog.check.await_args_list], ['u7', 'u9'])
+
+    async def test_slow_member_lookups_still_post_everywhere(self):
+        channels = [300, 301, 302, 303]
+        guild_settings.put(GUILD, 'result_channels', channels)
+        for channel in channels:
+            self.enable((GUILD, 7), channel=channel)
+
+        async def fetch(uid):
+            await asyncio.sleep(0.06)
+            return uid
+        self.guilds[GUILD].get_member = lambda uid: None
+        self.guilds[GUILD].fetch_member = fetch
+        with mock.patch.object(results, 'CHECK_LIMIT', 0.15):
+            for _ in channels:
+                await self.poll(game(11))
+        self.assertEqual(sorted(c.args[1] for c in self.post.await_args_list), channels)
+
     async def test_dashboard_shares_member_lookup(self):
         from web import server
         answer = asyncio.Event()

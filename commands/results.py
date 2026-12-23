@@ -194,8 +194,11 @@ class Results(commands.Cog):
             watched = result_feeds.active()
             self.due = {uid: at for uid, at in self.due.items() if uid in watched or at > now}
             self.lost &= watched.keys() | self.due.keys()
-            uid = min(watched, key=lambda u: self.due.get(u, 0.0), default=None)
-            if uid is None or self.due.get(uid, 0.0) > now:
+            # 새 계정도 이미 기다리던 계정 뒤에 확인
+            for new in watched:
+                self.due.setdefault(new, now)
+            uid = min(watched, key=self.due.get, default=None)
+            if uid is None or self.due[uid] > now:
                 return
             self.due[uid] = now + 900
             async with asyncio.timeout(CHECK_LIMIT):
@@ -228,43 +231,38 @@ class Results(commands.Cog):
             logger.warning(f"결과 알림 계정 조회 불가: {e}")
             return None
         self.lost.discard(uid)
-        ready = []
-        for guild_id, channel_id in {(f.guild_id, f.channel_id) for f in feeds}:
+        views: Dict[int, ui.LayoutView] = {}
+        # 시간 제한에 걸려도 앞 채널에 올린 결과는 남고, 다음 확인은 새 결과가 있는 채널만 조회
+        for guild_id, channel_id in dict.fromkeys((f.guild_id, f.channel_id) for f in feeds):
             guild = self.client.get_guild(guild_id)
             if guild is None:
                 # 봇이 꺼진 동안 내보낸 서버는 on_guild_remove가 오지 않음
                 result_feeds.remove_guild(guild_id)
                 continue
             members = [f for f in feeds if f.channel_id == channel_id]
-            if not guild.unavailable and (members := await self.present(guild, members)):
-                # 여러 명이 같은 계정을 켜도 한 채널에는 한 번만 올림
-                ready.append([guild, channel_id, members, max(f.last_game for f in members)])
-        for game in sorted(games, key=lambda g: g['gameId']):
-            at = ended(game)
-            if at < time.time() - RECENT:
+            # 여러 명이 같은 계정을 켜도 한 채널에는 한 번만 올림
+            last = max(f.last_game for f in members)
+            new = [g for g in sorted(games, key=lambda g: g['gameId']) if g['gameId'] > last and ended(g) >= time.time() - RECENT]
+            if guild.unavailable or not new or not (members := await self.present(guild, members)):
                 continue
-            view = None
-            for entry in list(ready):
-                guild, channel_id, members, last = entry
-                if game['gameId'] <= last:
-                    continue
-                wanted = any(at >= f.since and (f.mode == 'all' or game['gameRank'] <= 3) for f in members)
-                if wanted and view is None:
-                    view = await result_layout(game.get('nickname') or feeds[0].nickname, game, await tier_after(self.client, uid, game))
+            for game in new:
+                wanted = any(ended(game) >= f.since and (f.mode == 'all' or game['gameRank'] <= 3) for f in members)
+                if wanted and game['gameId'] not in views:
+                    views[game['gameId']] = await result_layout(
+                        game.get('nickname') or feeds[0].nickname, game, await tier_after(self.client, uid, game))
                 if not result_feeds.mark(channel_id, members, game['gameId']):
                     continue
                 if wanted:
                     sent = False
                     try:
-                        sent = await self.post(guild, channel_id, view)
+                        sent = await self.post(guild, channel_id, views[game['gameId']])
                     finally:
                         if not sent:
                             # 다음 확인 때 이 게임부터 다시 전송
                             result_feeds.unmark(channel_id, members, last)
                     if not sent:
-                        ready.remove(entry)
-                        continue
-                entry[3] = game['gameId']
+                        break
+                last = game['gameId']
         return max((ended(g) for g in games), default=0.0)
 
     async def post(self, guild: discord.Guild, channel_id: int, view: ui.LayoutView) -> bool:
