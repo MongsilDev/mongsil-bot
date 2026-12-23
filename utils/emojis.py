@@ -7,7 +7,6 @@
 # 공통 이모지
 EMOJIS = {
     'chart': '📊',
-    'clock': '⏱️',
     'support': '💬',
     'invite': '🚀',
     'web': '🌐',

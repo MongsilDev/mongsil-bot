@@ -14,7 +14,7 @@ class RankCardTest(unittest.IsolatedAsyncioTestCase):
         links = {b.label: b.url for b in view.walk_children()
                  if isinstance(b, discord.ui.Button) and b.style == discord.ButtonStyle.link}
         self.assertEqual(links['Labs 전적'], 'https://labs.mongsil.dev/er/search?n=%ED%99%9C%EB%82%98%EB%94%98')
-        self.assertEqual(list(links), ['DAK.GG', 'Labs 전적'])
+        self.assertEqual(list(links), ['Labs 전적', 'DAK.GG'])
 
     async def test_cuts_only_for_high_tier_on_ranking_server(self):
         base = rank.TierSystem.TIERS["미스릴"]["base"]
@@ -25,9 +25,9 @@ class RankCardTest(unittest.IsolatedAsyncioTestCase):
                                      fetch_user_stats_solo=mock.AsyncMock(return_value={'mmr': mmr}),
                                      fetch_user_rank=mock.AsyncMock(), fetch_recent_ranked=mock.AsyncMock(),
                                      rank_server=mock.Mock(return_value=server),
-                                     board_cuts=mock.Mock(return_value=(9000, 8000)), create_rank_layout=mock.DEFAULT) as made:
+                                     board_cuts=mock.Mock(return_value=(9000, 8000)), create_rank_card=mock.AsyncMock()):
                 await rank.build_rank_view(None, 'foo', buttons=False, user_id='1')
-            self.assertEqual(made['create_rank_layout'].call_args.args[4], expected)
+                self.assertEqual(rank.create_rank_card.call_args.args[4], expected)
 
     async def previous(self, *stats, user_rank=None, season=(41, '정규 시즌 12')):
         """이번 시즌, 지난 시즌 통계 응답을 차례로 주고 카드와 순위 조회를 돌려줌"""

@@ -1280,7 +1280,7 @@ async def preview_image(request: web.Request):
     data = preview_images.get(request.match_info['key'])
     if data is None:
         raise web.HTTPNotFound()
-    return web.Response(body=data, content_type='image/png',
+    return web.Response(body=data, content_type='image/webp' if data[8:12] == b'WEBP' else 'image/png',
                         headers={'Cache-Control': 'public, max-age=31536000, immutable'})
 
 

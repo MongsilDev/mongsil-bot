@@ -10,12 +10,11 @@ from client import ERClient
 from discord import app_commands, ui
 from discord.ext import commands
 from utils.config import config
-from utils.layouts import send_card
+from utils.layouts import CooldownLayoutView, send_card
 from utils.errors import APIError, handle_errors, NotFoundError, UID_ERRORS, ValidationError
 from utils.logging_config import get_logger
-from utils.emojis import EMOJIS
 from commands import account
-from utils import accounts, visual
+from utils import accounts, cards, visual
 
 logger = get_logger('플탐')
 
@@ -213,29 +212,22 @@ def _short(seconds: int) -> str:
     return f"{hours}시간 {minutes}분" if hours else f"{minutes}분"
 
 
-def create_playtime_layout(stats: PlayTimeStats) -> ui.LayoutView:
-    """플레이 타임 LayoutView를 생성합니다."""
-    view = ui.LayoutView()
-    dates = sorted(stats.daily_stats)
+def _compare(stats: PlayTimeStats, strong: str = '') -> str:
+    """이전 7일과 비교한 문구. 비교할 기록이 없으면 빈 문자열"""
+    if stats.previous_seconds is None:
+        return ''
+    diff = stats.total_seconds - stats.previous_seconds
+    if abs(diff) < 60:
+        return "이전 7일과 같음"
+    return f"이전 7일보다 {strong}{format_duration(abs(diff))}{strong} {'많음' if diff > 0 else '적음'}"
 
-    sub = [f"{stats.games_played}게임"]
-    if stats.previous_seconds is not None:
-        diff = stats.total_seconds - stats.previous_seconds
-        if abs(diff) < 60:
-            sub.insert(0, "이전 7일과 같음")
-        else:
-            sub.insert(0, f"이전 7일보다 **{format_duration(abs(diff))}** {'많음' if diff > 0 else '적음'}")
-    # 히트맵의 일별 분을 더한 값이라 합계가 1분 어긋나지 않음
-    shown_total = sum(round(v / 60) for v in stats.daily_stats.values()) * 60
-    children = [ui.TextDisplay(
-        f"### {stats.nickname}\n# {format_duration(shown_total)}\n-# 최근 7일 | " + " | ".join(sub))]
 
-    labels = [f"{d.month}/{d.day} {WEEKDAYS[d.weekday()]}" for d in dates]
-    totals = [_short(stats.daily_stats[d]) for d in dates]
-    chart = visual.heatmap(stats.hourly, labels, visual.COLOURS['playtime'], totals)
-    url = visual.attach(view, 'playtime.png', chart)
-    children.append(ui.MediaGallery(discord.MediaGalleryItem(url)))
+def _shown_minutes(stats: PlayTimeStats) -> int:
+    """날짜별로 보여 주는 분을 더한 값이라 합계가 1분 어긋나지 않음"""
+    return sum(round(v / 60) for v in stats.daily_stats.values())
 
+
+def _detail(stats: PlayTimeStats) -> str:
     now = datetime.now(KST)
     # 오늘은 지난 시간만큼만 셈
     days = 6 + (now.hour * 3600 + now.minute * 60) / 86400
@@ -247,7 +239,68 @@ def create_playtime_layout(stats: PlayTimeStats) -> ui.LayoutView:
         lines.append(f"최장 연속 **{format_duration(length)}** {start.month}/{start.day}")
     if len(stats.mode_counts) > 1:
         lines.append("-# " + " | ".join(f"{name} {count}게임" for name, count in stats.mode_counts.items()))
-    children.append(ui.TextDisplay("\n".join(lines)))
+    return "\n".join(lines)
+
+
+class PlaytimeView(CooldownLayoutView):
+    """시간대 버튼이 있는 플탐 카드"""
+
+    def __init__(self, stats: PlayTimeStats):
+        super().__init__(timeout=config.view_timeout_interactive)
+        self.stats = stats
+        self.hours_button = ui.Button(style=discord.ButtonStyle.secondary, label="시간대")
+        self.hours_button.callback = self.show_hours
+
+    async def show_hours(self, interaction: discord.Interaction):
+        view = await create_hours_layout(self.stats)
+        await interaction.response.send_message(view=view, files=visual.files_of(view), ephemeral=True)
+
+
+async def create_playtime_card(stats: PlayTimeStats) -> ui.LayoutView:
+    """플레이 타임 이미지 카드. 그리지 못하면 글 카드"""
+    dates = sorted(stats.daily_stats)
+    days = [('오늘' if d == dates[-1] else WEEKDAYS[d.weekday()], stats.daily_stats[d], _short(stats.daily_stats[d]))
+            for d in dates]
+    minutes, compare = _shown_minutes(stats), _compare(stats)
+    image = await cards.render(cards.playtime_card, stats.nickname, minutes, compare, days)
+    if not image:
+        return create_playtime_layout(stats)
+    view = PlaytimeView(stats)
+    alt = [stats.nickname, f"최근 7일 플레이 시간 {format_duration(minutes * 60)}", compare]
+    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(
+        visual.attach(view, 'playtime.png', image), description=", ".join(filter(None, alt)))))
+    view.add_item(ui.ActionRow(view.hours_button, *dakgg_row(stats.nickname).children))
+    return view
+
+
+async def create_hours_layout(stats: PlayTimeStats) -> ui.LayoutView:
+    """「시간대」 버튼으로 보여 주는 날짜별 플레이 시각과 평균"""
+    view = ui.LayoutView()
+    items = [ui.TextDisplay(f"### {stats.nickname}\n-# 최근 7일 | {stats.games_played}게임")]
+    days = [WEEKDAYS[d.weekday()] for d in sorted(stats.daily_stats)]
+    image = await cards.render(cards.hours_chart, stats.hourly, days[:-1] + ['오늘'])
+    if image:
+        items.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'hours.png', image))))
+    items.append(ui.TextDisplay(_detail(stats)))
+    view.add_item(ui.Container(*items, accent_colour=visual.colour('playtime')))
+    return view
+
+
+def create_playtime_layout(stats: PlayTimeStats) -> ui.LayoutView:
+    """이미지 카드를 그리지 못했을 때 보내는 글 카드"""
+    view = ui.LayoutView()
+    dates = sorted(stats.daily_stats)
+
+    sub = " | ".join(filter(None, ["최근 7일", _compare(stats, '**'), f"{stats.games_played}게임"]))
+    children = [ui.TextDisplay(f"### {stats.nickname}\n# {format_duration(_shown_minutes(stats) * 60)}\n-# {sub}")]
+
+    labels = [f"{d.month}/{d.day} {WEEKDAYS[d.weekday()]}" for d in dates]
+    totals = [_short(stats.daily_stats[d]) for d in dates]
+    chart = visual.heatmap(stats.hourly, labels, visual.COLOURS['playtime'], totals)
+    url = visual.attach(view, 'playtime.png', chart)
+    children.append(ui.MediaGallery(discord.MediaGalleryItem(url)))
+
+    children.append(ui.TextDisplay(_detail(stats)))
 
     view.add_item(ui.Container(*children, accent_colour=visual.colour('playtime')))
     view.add_item(dakgg_row(stats.nickname))
@@ -256,7 +309,7 @@ def create_playtime_layout(stats: PlayTimeStats) -> ui.LayoutView:
 
 def dakgg_row(nickname: str) -> ui.ActionRow:
     return ui.ActionRow(
-        ui.Button(style=discord.ButtonStyle.link, label="DAK.GG", emoji=EMOJIS['chart'],
+        ui.Button(style=discord.ButtonStyle.link, label="DAK.GG",
                   url=f"https://dak.gg/er/players/{quote(nickname)}")
     )
 
@@ -304,7 +357,7 @@ def no_playtime_layout(nickname: str) -> ui.LayoutView:
 async def build_playtime_view(client: ERClient, nickname: str, user_id: Optional[str] = None) -> ui.LayoutView:
     """명령과 /랭크의 플탐 버튼이 같이 씀"""
     stats = await get_playtime_info(client, nickname, user_id)
-    view = create_playtime_layout(stats) if stats else no_playtime_layout(nickname)
+    view = await create_playtime_card(stats) if stats else no_playtime_layout(nickname)
     view.nickname = stats.nickname if stats else None
     return view
 
@@ -325,10 +378,13 @@ class Playtime(commands.Cog):
 
     @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show(self, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int]):
-        view, _ = await send_card(interaction, "플레이 타임 조회 중",
-                                  lambda: account.with_account(self.client, owner, nickname, uid,
-                                                               lambda u: build_playtime_view(self.client, nickname, u)))
-        if view is not None and owner and view.nickname:
+        view, message = await send_card(interaction, "플레이 타임 조회 중",
+                                        lambda: account.with_account(self.client, owner, nickname, uid,
+                                                                     lambda u: build_playtime_view(self.client, nickname, u)))
+        if view is None:
+            return
+        view.message = message
+        if owner and view.nickname:
             accounts.rename(owner, view.nickname)
 
 async def setup(client: ERClient):

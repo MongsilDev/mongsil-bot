@@ -6,7 +6,7 @@ import discord
 from discord import ui
 from discord.ext import commands
 from discord import app_commands
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from client import ERClient
 
 from commands.rating import board_cuts
@@ -14,18 +14,18 @@ from commands.season import get_ranked_season, previous_ranked_season
 from utils.config import config
 from utils.layouts import send_card, CooldownLayoutView
 from commands import account
-from utils import accounts, app_emojis, visual
+from utils import accounts, app_emojis, cards, visual
 from utils.errors import handle_errors, NoRankedStatsError, NotFoundError, APIError
 from utils.logging_config import get_logger
 from utils.character_names import get_character_name
 from utils.rank_helpers import RANKING_SERVER, fetch_user_rank, fetch_user_stats_solo, rank_server, server_place, tier_and_place
 from utils.tier_system import TierSystem
-from utils.emojis import EMOJIS
 
 logger = get_logger('랭크')
 
 
 RECENT_GAMES = 20
+CARD_GAMES = 10
 TIER_ICON_URL = "https://cdn.mongsil.dev/mongsilbot/tier2/{icon}.png"
 
 
@@ -71,6 +71,78 @@ async def fetch_recent_ranked(client: ERClient, user_id: str, season_id: int) ->
     return games[:RECENT_GAMES]
 
 
+def flow(recent: List[Dict[str, Any]]) -> Tuple[List[int], int, int]:
+    """최신순 게임 목록에서 오래된 순 순위, 시작 RP, RP 합계"""
+    first = recent[-1]
+    start_rp = int(first.get('mmrBefore') or first['mmrAfter'])
+    return [int(g.get('gameRank', 0)) for g in reversed(recent)], start_rp, int(recent[0]['mmrAfter']) - start_rp
+
+
+def season_line(stats: Dict[str, Any]) -> str:
+    games = int(stats.get('totalGames', 0))
+    win_rate = int(stats.get('totalWins', 0)) / games * 100 if games else 0.0
+    # 탑1은 솔로 승률과 같은 지표
+    return (
+        f"**{games:,}**게임 | 승률 **{win_rate:.0f}%** | "
+        f"평균 **{float(stats.get('averageRank', 0.0)):.1f}**등 | "
+        f"킬 **{float(stats.get('averageKills', 0.0)):.1f}** | "
+        f"어시 **{float(stats.get('averageAssistants', 0.0)):.1f}**"
+    )
+
+
+def most_played(stats: Dict[str, Any]) -> List[Tuple[int, int, float]]:
+    """많이 한 실험체 3개의 코드, 게임 수, 승률"""
+    top = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
+    return [(c.get('characterCode', 0), c['totalGames'], c.get('wins', 0) / c['totalGames'] * 100)
+            for c in top if c.get('totalGames')]
+
+
+async def create_rank_card(
+    nickname: str,
+    stats: Dict[str, Any],
+    user_rank: Optional[Dict[str, Any]],
+    season_name: str,
+    cuts: Tuple[Optional[int], Optional[int]] = (None, None),
+    recent: Optional[List[Dict[str, Any]]] = None,
+    client: Optional[ERClient] = None,
+) -> Optional[ui.LayoutView]:
+    """랭크 이미지 카드. 그리지 못하면 None"""
+    mmr = int(stats.get('mmr', 0))
+    actual_nickname = stats.get('nickname') or (user_rank or {}).get('nickname') or nickname
+    tier, place = tier_and_place(stats, user_rank)
+    goal = next_goal(tier, mmr, cuts)
+    line, ratio = (f"{goal[0]}까지 {goal[1]:,} RP", goal[2]) if goal else (place, None)
+    places, _, gain = flow(recent[:CARD_GAMES]) if recent else ([], 0, 0)
+    icon = TierSystem.get_tier_icon(tier)
+    most = most_played(stats)
+    image = await cards.render(cards.rank_card, actual_nickname, tier, icon, mmr, line, ratio, places, gain,
+                               await cards.character_art(most[0][0]) if most else None)
+    if not image:
+        return None
+
+    view = RankView(client, actual_nickname) if client else ui.LayoutView()
+    if isinstance(view, RankView):
+        view.record = lambda: create_record_layout(actual_nickname, stats, season_name, place, icon)
+    alt = [actual_nickname, tier, f"{mmr:,} RP", line] + ([f"최근 {len(places)}게임 {gain:+,} RP"] if places else [])
+    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(
+        visual.attach(view, 'rank.webp', image), description=", ".join(filter(None, alt)))))
+    view.add_item(link_row(view, actual_nickname))
+    return view
+
+
+def create_record_layout(nickname: str, stats: Dict[str, Any], season_name: str, place: str, icon: str) -> ui.LayoutView:
+    """「시즌 기록」 버튼으로 보여 주는 이번 시즌 통계와 많이 한 실험체"""
+    items = [ui.TextDisplay(f"### {nickname}\n-# {season_name}" + (f" | {place}" if place else "")),
+             ui.TextDisplay(season_line(stats))]
+    most = [f"{app_emojis.character(code)} **{get_character_name(code)}** {games}게임 | 승률 **{win_rate:.0f}%**".strip()
+            for code, games, win_rate in most_played(stats)]
+    if most:
+        items += [ui.Separator(), ui.TextDisplay("\n".join(most))]
+    view = ui.LayoutView()
+    view.add_item(ui.Container(*items, accent_colour=visual.tier_colour(icon)))
+    return view
+
+
 def create_rank_layout(
     nickname: str,
     stats: Dict[str, Any],
@@ -80,11 +152,8 @@ def create_rank_layout(
     recent: Optional[List[Dict[str, Any]]] = None,
     client: Optional[ERClient] = None,
 ) -> ui.LayoutView:
-    """랭크 정보 LayoutView를 생성합니다."""
+    """이미지 카드를 그리지 못했을 때 보내는 글 카드"""
     mmr = int(stats.get('mmr', 0))
-    games = int(stats.get('totalGames', 0))
-    wins = int(stats.get('totalWins', 0))
-    win_rate = (wins / games * 100) if games > 0 else 0.0
     actual_nickname = stats.get('nickname') or (user_rank or {}).get('nickname') or nickname
 
     tier, place = tier_and_place(stats, user_rank)
@@ -103,22 +172,13 @@ def create_rank_layout(
         header_lines.append(f"`{visual.gauge(ratio, 10)}` {label}까지 **{left:,}** RP")
     container_items = [ui.Section(ui.TextDisplay("\n".join(header_lines)), accessory=ui.Thumbnail(media=icon_url))]
 
-    # 탑1은 솔로 승률과 같은 지표라 표시하지 않는다
-    stats_text = (
-        f"**{games:,}**게임 | 승률 **{win_rate:.0f}%** | "
-        f"평균 **{float(stats.get('averageRank', 0.0)):.1f}**등 | "
-        f"킬 **{float(stats.get('averageKills', 0.0)):.1f}** | "
-        f"어시 **{float(stats.get('averageAssistants', 0.0)):.1f}**"
-    )
-    container_items += [ui.Separator(), ui.TextDisplay(stats_text)]
+    container_items += [ui.Separator(), ui.TextDisplay(season_line(stats))]
 
     if recent:
-        oldest_first = list(reversed(recent))
-        places = [int(g.get('gameRank', 0)) for g in oldest_first]
-        gain = int(oldest_first[-1]['mmrAfter']) - int(oldest_first[0].get('mmrBefore') or oldest_first[0]['mmrAfter'])
+        places, start_rp, gain = flow(recent)
         chart = visual.rp_chart(
-            int(oldest_first[0].get('mmrBefore') or oldest_first[0]['mmrAfter']),
-            [(int(g['mmrAfter']), p) for g, p in zip(oldest_first, places)],
+            start_rp,
+            [(int(g['mmrAfter']), p) for g, p in zip(reversed(recent), places)],
             visual.TIER_COLOURS.get(icon, visual.TIER_COLOURS['0']),
         )
         container_items.append(ui.TextDisplay(
@@ -128,17 +188,11 @@ def create_rank_layout(
             url = visual.attach(view, 'rank.png', chart)
             container_items.append(ui.MediaGallery(discord.MediaGalleryItem(url)))
 
-    top_characters = sorted(stats.get('characterStats') or [], key=lambda x: x.get('totalGames', 0), reverse=True)[:3]
-    if top_characters:
-        parts = []
-        for char in top_characters:
-            code = char.get('characterCode', 0)
-            char_games = char.get('totalGames', 0)
-            char_win = (char.get('wins', 0) / char_games * 100) if char_games else 0.0
-            face = app_emojis.character(code) or f"**{get_character_name(code)}**"
-            parts.append(f"{face} {char_games}게임 승률 {char_win:.0f}%")
+    most = [f"{app_emojis.character(code) or f'**{get_character_name(code)}**'} {games}게임 승률 {win_rate:.0f}%"
+            for code, games, win_rate in most_played(stats)]
+    if most:
         container_items.append(ui.Separator())
-        container_items.append(ui.TextDisplay(" | ".join(parts)))
+        container_items.append(ui.TextDisplay(" | ".join(most)))
 
     view.add_item(ui.Container(*container_items, accent_colour=visual.tier_colour(icon)))
     view.add_item(link_row(view, actual_nickname))
@@ -166,41 +220,43 @@ def create_previous_layout(nickname: str, stats: Dict[str, Any], user_rank: Opti
 
 
 def link_row(view: ui.LayoutView, nickname: str) -> ui.ActionRow:
-    row = ui.ActionRow(
-        ui.Button(
-            style=discord.ButtonStyle.link,
-            label="DAK.GG",
-            emoji=EMOJIS['chart'],
-            url=f"https://dak.gg/er/players/{quote(nickname)}"
-        ),
-        ui.Button(
-            style=discord.ButtonStyle.link,
-            label="Labs 전적",
-            emoji=EMOJIS['labs'],
-            url=f"{config.labs_url}/er/search?n={quote(nickname)}"
-        )
-    )
+    row = ui.ActionRow()
     if isinstance(view, RankView):
+        if view.record:
+            row.add_item(view.record_button)
         row.add_item(view.playtime_button)
+    row.add_item(ui.Button(style=discord.ButtonStyle.link, label="Labs 전적",
+                           url=f"{config.labs_url}/er/search?n={quote(nickname)}"))
+    row.add_item(ui.Button(style=discord.ButtonStyle.link, label="DAK.GG",
+                           url=f"https://dak.gg/er/players/{quote(nickname)}"))
     return row
 
 
 class RankView(CooldownLayoutView):
-    """플탐 버튼이 있는 랭크 카드"""
+    """시즌 기록과 플탐 버튼이 있는 랭크 카드"""
 
     def __init__(self, client: ERClient, nickname: str):
         super().__init__(timeout=config.view_timeout_interactive)
         self.client = client
         self.nickname = nickname
         self.uid: Optional[str] = None
-        self.playtime_button = ui.Button(style=discord.ButtonStyle.secondary, label="플탐", emoji=EMOJIS['clock'])
+        self.record: Optional[Callable[[], ui.LayoutView]] = None
+        self.record_button = ui.Button(style=discord.ButtonStyle.secondary, label="시즌 기록")
+        self.record_button.callback = self.show_record
+        self.playtime_button = ui.Button(style=discord.ButtonStyle.secondary, label="플탐")
         self.playtime_button.callback = self.show_playtime
+
+    async def show_record(self, interaction: discord.Interaction):
+        await interaction.response.send_message(view=self.record(), ephemeral=True)
 
     @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show_playtime(self, interaction: discord.Interaction):
         from commands.playtime import build_playtime_view, check_button_lookup
         check_button_lookup(interaction)
-        await send_card(interaction, "플레이 타임 조회 중", lambda: build_playtime_view(self.client, self.nickname, self.uid))
+        view, message = await send_card(interaction, "플레이 타임 조회 중",
+                                        lambda: build_playtime_view(self.client, self.nickname, self.uid))
+        if view is not None:
+            view.message = message
 
 
 async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
@@ -236,7 +292,8 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
             and int(stats.get('mmr', 0)) >= TierSystem.TIERS["미스릴"]["base"]):
         cuts = board_cuts(season_id)
 
-    view = create_rank_layout(nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
+    card = (nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
+    view = await create_rank_card(*card) or create_rank_layout(*card)
     if isinstance(view, RankView):
         view.uid = user_id
     return view

@@ -24,7 +24,7 @@ async def _build(client) -> bool:
     """시즌을 조회하지 못하면 그리지 않고 False"""
     from commands.concurrent import concurrent_data, create_concurrent_layout, get_current_player_count
     from commands.info import create_bot_info_layout
-    from commands.playtime import create_playtime_layout, get_playtime_info
+    from commands.playtime import create_playtime_card, get_playtime_info
     from commands.rank import build_rank_view
     from commands.ranking import PaginationView, get_ranking_info
     from commands.rating import create_rating_layout, tier_cuts
@@ -77,7 +77,7 @@ async def _build(client) -> bool:
 
     async def playtime():
         stats = leader and await get_playtime_info(client, leader)
-        return stats and {'input': leader, 'html': render_view(create_playtime_layout(stats))}
+        return stats and {'input': leader, 'html': render_view(await create_playtime_card(stats))}
 
     async def season_card():
         info = await get_season_info()
@@ -93,7 +93,7 @@ async def _build(client) -> bool:
         # 24시간 추이 스파크라인용, 30분 간격으로 줄임
         samples = [round(c) for _, c in concurrent_data.series(hours=24, bucket_minutes=30)]
         live['players_series'] = samples + [count]
-        return {'input': '', 'html': render_view(create_concurrent_layout(count))}
+        return {'input': '', 'html': render_view(await create_concurrent_layout(count))}
 
     def animal(url, name):
         async def make():

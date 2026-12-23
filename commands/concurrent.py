@@ -17,7 +17,7 @@ from utils.layouts import create_error_layout, mark_shown
 from utils.errors import APIError, handle_errors
 from utils.logging_config import get_logger
 from utils.emojis import EMOJIS
-from utils import visual
+from utils import cards, visual
 
 logger = get_logger('동접')
 
@@ -190,7 +190,7 @@ async def get_current_player_count() -> Optional[int]:
         logger.error(f"동접 조회 실패: {e}", exc_info=True)
         return None
 
-def create_concurrent_layout(current_count: int) -> ui.LayoutView:
+async def create_concurrent_layout(current_count: int) -> ui.LayoutView:
     """동시 접속자 수 LayoutView를 생성합니다."""
     now = datetime.now(timezone.utc)
     view = ui.LayoutView(timeout=None)
@@ -206,8 +206,12 @@ def create_concurrent_layout(current_count: int) -> ui.LayoutView:
     children = [ui.TextDisplay(head)]
 
     points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + [(now, current_count)]
-    span = (points[-1][0] - points[0][0]).total_seconds() / 3600
-    chart = visual.line_chart(points, visual.COLOURS['concurrent'], hours=span)
+    chart = None
+    if len(points) >= 2:
+        peak = max([p for p in concurrent_data.data if p[0] >= points[0][0]] + [(now, current_count)], key=lambda p: p[1])
+        span = (now - points[0][0]).total_seconds() / 3600
+        chart = (await cards.render(cards.week_chart, points, peak)
+                 or visual.line_chart(points, visual.COLOURS['concurrent'], hours=span))
     if chart:
         url = visual.attach(view, 'concurrent.png', chart)
         children.append(ui.MediaGallery(discord.MediaGalleryItem(url)))
@@ -216,7 +220,7 @@ def create_concurrent_layout(current_count: int) -> ui.LayoutView:
 
     view.add_item(ui.ActionRow(
         ui.Button(style=discord.ButtonStyle.link, label="SteamDB",
-                  emoji=EMOJIS['chart'], url="https://steamdb.info/app/1049590/graphs/")
+                  url="https://steamdb.info/app/1049590/graphs/")
     ))
     return view
 
@@ -241,7 +245,7 @@ class Concurrent(commands.Cog):
         # 1분 수집값이 있으면 조회 없이 바로 응답해 디스코드 왕복 한 번을 줄임
         current_count = concurrent_data.latest()
         if current_count is not None:
-            layout = create_concurrent_layout(current_count)
+            layout = await create_concurrent_layout(current_count)
             await interaction.response.send_message(view=layout, files=visual.files_of(layout))
             mark_shown(interaction)
             return
@@ -265,7 +269,7 @@ class Concurrent(commands.Cog):
             await interaction.followup.send(view=layout)
             return
 
-        layout = create_concurrent_layout(current_count)
+        layout = await create_concurrent_layout(current_count)
 
         await interaction.followup.send(view=layout, files=visual.files_of(layout))
         mark_shown(interaction)

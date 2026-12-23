@@ -3,10 +3,12 @@
 """
 import hashlib
 import html
+import io
 import re
 from datetime import datetime, timedelta, timezone
 
 from discord import ButtonStyle, ui
+from PIL import Image
 
 from utils.visual import attached
 
@@ -89,11 +91,12 @@ def _media(url: str, files: dict) -> str:
 
 
 def _size(url: str, files: dict) -> str:
-    """PNG 머리의 가로세로. 자리를 미리 확보해 그림이 늦게 표시돼도 화면 배치가 바뀌지 않음"""
-    data = files.get(url.removeprefix('attachment://'), b'')
-    if data[:8] != b'\x89PNG\r\n\x1a\n':
+    """첨부 그림의 가로세로. 자리를 미리 확보해 그림이 늦게 표시돼도 화면 배치가 바뀌지 않음"""
+    data = files.get(url.removeprefix('attachment://'))
+    if not data:
         return ''
-    return f' width="{int.from_bytes(data[16:20], "big")}" height="{int.from_bytes(data[20:24], "big")}"'
+    width, height = Image.open(io.BytesIO(data)).size
+    return f' width="{width}" height="{height}"'
 
 
 def _item(item, files: dict) -> str:
@@ -117,7 +120,7 @@ def _item(item, files: dict) -> str:
         return '<div class="dc-row">' + ''.join(_button(b) for b in children if isinstance(b, ui.Button)) + '</div>'
     if isinstance(item, ui.MediaGallery):
         return '<div class="dc-gallery">' + ''.join(
-            f'<img src="{html.escape(_media(m.media.url, files))}" alt=""{_size(m.media.url, files)} loading="lazy" decoding="async">'
+            f'<img src="{html.escape(_media(m.media.url, files))}" alt="{html.escape(m.description or '')}"{_size(m.media.url, files)} loading="lazy" decoding="async">'
             for m in item.items) + '</div>'
     if isinstance(item, ui.Container):
         accent = f' style="--accent:#{item.accent_colour.value:06x}"' if item.accent_colour else ''
