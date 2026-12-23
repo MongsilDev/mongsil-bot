@@ -86,20 +86,29 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels(view), ['시간대', 'DAK.GG'])
         self.assertEqual(gallery(view).description, 'Foo, 최근 7일 플레이 시간 2시간 30분, 이전 7일보다 1시간 40분 많음')
         interaction = mock.Mock(response=mock.Mock(send_message=mock.AsyncMock()))
-        with mock.patch.object(playtime, 'datetime', mock.Mock(now=mock.Mock(side_effect=AssertionError))):
-            await view.hours_button.callback(interaction)
+        await view.hours_button.callback(interaction)
         sent = interaction.response.send_message.call_args.kwargs
         self.assertTrue(sent['ephemeral'])
         self.assertEqual([f.filename for f in sent['files']], ['hours.png'])
-        self.assertIn('게임당 **19분**', text(sent['view']))
+        self.assertIn('하루 평균 **21분** | 게임당 **19분**', text(sent['view']))
 
     async def test_playtime_text_card_when_drawing_fails(self):
         with mock.patch.object(cards, 'playtime_card', broken), mock.patch.object(cards, 'hours_chart', broken):
             view = await playtime.create_playtime_card(self.stats())
-            hours = await playtime.create_hours_layout(self.stats(), '하루 평균')
+            hours = await playtime.create_hours_layout(self.stats())
         self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일보다 **1시간 40분** 많음 | 8게임', text(view))
         self.assertIn('하루 평균', text(hours))
         self.assertEqual(visual.files_of(hours), [])
+
+    async def test_playtime_total_bars_and_average_agree(self):
+        stats = self.stats()
+        seconds = [8389, 6932, 16404, 2845, 7195, 5691, 2696]
+        stats = stats._replace(daily_stats=dict(zip(sorted(stats.daily_stats), seconds)), total_seconds=sum(seconds))
+        with mock.patch.object(cards, 'playtime_card', side_effect=cards.playtime_card) as drawn:
+            await playtime.create_playtime_card(stats)
+        minutes, days = drawn.call_args.args[1], drawn.call_args.args[3]
+        self.assertEqual((minutes, sum(round(d[1] / 60) for d in days)), (13 * 60 + 56,) * 2)
+        self.assertIn('하루 평균 **1시간 59분**', playtime._detail(stats))
 
     async def test_concurrent_week_chart(self):
         now = datetime.now(timezone.utc)
