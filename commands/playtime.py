@@ -11,11 +11,10 @@ from client import ERClient
 from discord import app_commands, ui
 from discord.ext import commands
 from utils.config import config
-from utils.layouts import send_card
 from utils.errors import APIError, handle_errors, NotFoundError, UID_ERRORS, ValidationError
 from utils.logging_config import get_logger
 from commands import account
-from utils import accounts, cards, visual
+from utils import cards, visual
 
 logger = get_logger('플탐')
 
@@ -363,13 +362,11 @@ class Playtime(commands.Cog):
 
     @handle_errors(user_message="플레이 시간 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show(self, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int]):
-        view, message = await send_card(interaction, "플레이 시간 조회 중",
-                                        lambda: account.with_account(self.client, owner, nickname, uid,
-                                                                     lambda u: build_playtime_view(self.client, nickname, u)))
-        if view is None:
-            return
-        if owner and view.nickname:
-            accounts.rename(owner, view.nickname)
+        await account.show_card(self.client, interaction, nickname, uid, owner, "플레이 시간 조회 중",
+                                lambda u: build_playtime_view(self.client, nickname, u))
+
+    playtime.autocomplete('닉네임')(account.suggest_nickname)
+
 
 async def setup(client: ERClient):
     """명령어를 등록합니다."""

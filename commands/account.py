@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime
-from typing import Awaitable, Callable, Optional, Tuple
+from typing import Awaitable, Callable, List, Optional, Tuple
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -9,10 +9,10 @@ from discord import app_commands, ui
 from discord.ext import commands
 
 from client import ERClient
-from utils import accounts, app_emojis, visual
+from utils import accounts, app_emojis, lookups, visual
 from utils.config import config
-from utils.errors import APIError, InvalidUidError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
-from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, sent_message
+from utils.errors import APIError, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
+from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, send_card, sent_message
 
 KST = ZoneInfo('Asia/Seoul')
 
@@ -65,12 +65,29 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
 async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
     view = CooldownLayoutView(timeout=config.view_timeout_interactive)
     account = accounts.get(user_id)
+
+    async def keep(interaction: discord.Interaction):
+        await interaction.response.defer()
+        card = await account_view(client, interaction.user.id)
+        card.message = await interaction.edit_original_response(view=card)
+
+    async def clear_lookups(interaction: discord.Interaction):
+        if not lookups.clear(interaction.user.id):
+            await interaction.response.send_message(
+                view=create_error_layout("조회한 닉네임을 지우지 못했습니다.\n잠시 후 다시 시도해주세요."), ephemeral=True)
+            return
+        await keep(interaction)
+
+    clear = []
+    if lookups.names(user_id):
+        clear = [ui.Button(style=discord.ButtonStyle.secondary, label="조회한 닉네임 지우기")]
+        clear[0].callback = clear_lookups
     if not account:
         register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
         register.callback = lambda i: i.response.send_modal(RegisterModal(client))
         view.add_item(ui.Container(
             ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다."),
-            ui.ActionRow(register),
+            ui.ActionRow(register, *clear),
             accent_colour=visual.colour('info'),
         ))
         return view
@@ -94,11 +111,6 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
             return
         await keep(interaction)
 
-    async def keep(interaction: discord.Interaction):
-        await interaction.response.defer()
-        card = await account_view(client, interaction.user.id)
-        card.message = await interaction.edit_original_response(view=card)
-
     async def confirm(interaction: discord.Interaction):
         ask = CooldownLayoutView(timeout=config.view_timeout_interactive)
         ask.message = interaction.message
@@ -116,7 +128,7 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         top,
         ui.Separator(),
         ui.TextDisplay(f"-# {day:%Y.%m.%d} 등록"),
-        ui.ActionRow(dakgg, change, remove),
+        ui.ActionRow(dakgg, change, *clear, remove),
         accent_colour=visual.tier_colour(icon) if icon else visual.colour('info'),
     ))
     return view
@@ -210,6 +222,35 @@ async def resolve(client: ERClient, interaction: discord.Interaction, nickname: 
     prompt = prompt_view(client, after)
     prompt.message = await sent_message(interaction, await interaction.response.send_message(view=prompt, ephemeral=True))
     return None
+
+
+async def show_card(client: ERClient, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int],
+                    loading: str, build, fast_reply: Optional[float] = None) -> None:
+    """닉네임으로 조회한 카드를 보냄. 등록 계정은 바뀐 닉네임을 반영하고, 입력한 닉네임은 자동 완성에 남김"""
+    try:
+        view, message = await send_card(interaction, loading, lambda: with_account(client, owner, nickname, uid, build),
+                                        fast_reply=fast_reply)
+    except NotFoundError as e:
+        if not owner and not isinstance(e, NoRankedStatsError):
+            lookups.forget(interaction.user.id, nickname)
+        raise
+    if view is None:
+        return
+    view.message = message
+    name = getattr(view, 'nickname', None)
+    if not owner:
+        # /플탐의 이름은 최근 게임 당시 닉네임이라 그 뒤에 바꾼 이름과 다를 수 있음
+        same = name and name.casefold() == nickname.casefold()
+        lookups.add(interaction.user.id, name if same else nickname)
+    elif name:
+        accounts.rename(owner, name)
+
+
+async def suggest_nickname(interaction: discord.Interaction, current: str) -> List[app_commands.Choice[str]]:
+    account = accounts.get(interaction.user.id)
+    # 내 닉네임은 칸을 비우면 조회됨
+    mine = account[1].casefold() if account else None
+    return [app_commands.Choice(name=n, value=n) for n in lookups.search(interaction.user.id, current) if n.casefold() != mine]
 
 
 class Account(commands.Cog):

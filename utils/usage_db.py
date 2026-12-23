@@ -74,6 +74,7 @@ TIMING_COLS = ('shown_ms', 'recv_ms', 'built_ms', 'enter_ms', 'loading_ms', 'api
 
 # 개인정보 처리방침에 적은 보관 기간
 KEEP_SECONDS = 365 * 86400
+KEEP_LOOKUP_SECONDS = 90 * 86400
 
 
 def prune() -> None:
@@ -83,6 +84,7 @@ def prune() -> None:
         removed = 0
         for table in ('command_log', 'zoom_log', 'guild_events', 'settings_log'):
             removed += db.execute(f"DELETE FROM {table} WHERE ts < ?", (now - KEEP_SECONDS,)).rowcount
+        removed += db.execute("DELETE FROM lookups WHERE ts < ?", (now - KEEP_LOOKUP_SECONDS,)).rowcount
         db.execute("DELETE FROM sessions WHERE expires < ?", (now,))
         if removed:
             logger.info(f"보관 기간 지난 기록 {removed}건 삭제")
