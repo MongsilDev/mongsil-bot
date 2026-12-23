@@ -56,6 +56,33 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
                 await cog.sync_all()
         self.assertEqual(sum(len(c.sent) for c in channels), t.LIVE_PER_LINKER)
         self.assertEqual(len(other.sent), 1)
+        # 자리가 나면 한도에 막혔던 연결도 켜짐
+        t.live_drop(channels[0].sent[0][0])
+        with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=links)):
+            await cog.sync_all()
+        self.assertEqual(sum(len(c.sent) for c in channels), t.LIVE_PER_LINKER + 1)
+
+    async def test_ended_board_without_permission_frees_place(self):
+        t.copy_set(101, 1, CODE, 'A')
+        mid = add_board(self.ch1)
+        self.ch1.perms = discord.Permissions.none()
+        with mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=board(played=1, version=2))):
+            await self.cog.tick(t.live_get(mid))
+        self.assertIsNotNone(t.live_get(mid))
+        with mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=board(played=4, version=3, ended=True))):
+            await self.cog.tick(t.live_get(mid))
+        self.assertIsNone(t.live_get(mid))
+        self.assertEqual((self.ch1.sent, self.ch1.edits), ([], []))
+
+    async def test_guild_remove_frees_places(self):
+        t.copy_set(101, 1, CODE, 'A')
+        add_board(self.ch1)
+        await self.cog.on_guild_remove(self.ch1.guild)
+        self.assertEqual(t.boards_in(101), [])
+        # 다시 들어오면 안내를 새로 올림
+        with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': '7', **link(101)}])):
+            await self.cog.sync_all()
+        self.assertEqual((len(self.ch1.sent), len(t.boards_in(101))), (1, 1))
 
     async def test_kept_link_gets_linker(self):
         t.copy_set(101, 1, CODE, 'A')

@@ -1025,6 +1025,13 @@ class Tournament(commands.Cog):
             return False
         return True
 
+    @commands.Cog.listener()
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        for row in db.execute("SELECT * FROM live_boards WHERE guild_id = ?", (guild.id,)).fetchall():
+            live_drop(row['message_id'])
+            # 봇이 다시 들어오면 안내부터 올림
+            retry_add(row['channel_id'], (row['code'], row['grp']))
+
     def muted(self, channel_id: int) -> bool:
         """봇이 순위를 올릴 권한이 없는 채널. 거절된 요청이 쌓이면 Discord가 봇 서버의 IP 주소를 막아 보내지 않음"""
         channel = self.client.get_channel(channel_id)
@@ -1039,8 +1046,10 @@ class Tournament(commands.Cog):
         try:
             try:
                 b = await fetch_board(row['code'], row['grp'], since=row['version'])
-                # 권한이 돌아오면 이어서 올림
+                # 권한이 돌아오면 이어서 올림. 끝난 조는 더 올릴 것이 없어 한도에서 뺌
                 if self.muted(row['channel_id']):
+                    if b is not UNCHANGED and b['ended']:
+                        live_drop(mid)
                     return
                 png = await fetch_image(row['code'], row['grp']) if b is not UNCHANGED and b['played'] else None
             except (NotFoundError, ValidationError) as e:
@@ -1159,7 +1168,7 @@ class Tournament(commands.Cog):
         logger.info(f"자동 갱신 켬 {b['code']} {b['group']} 서버 {guild_id}")
 
     async def start_linked(self, channel_id: int, link: Link) -> None:
-        """관리 화면에서 고른 연결의 안내 메시지. 권한이 없거나 한도에 걸리면 연결만 둠"""
+        """관리 화면에서 고른 연결의 안내 메시지. 권한이 없으면 연결만 둠"""
         code, group = link
         channel = self.client.get_channel(channel_id)
         guild = getattr(channel, 'guild', None)
@@ -1169,9 +1178,13 @@ class Tournament(commands.Cog):
             return
         missing = missing_perms(channel.permissions_for(guild.me), isinstance(channel, discord.Thread))
         ignore = tuple(r['message_id'] for r in boards_in(channel_id))
-        if missing or live_limit(guild.id, 0, ignore) or linker_full(channel_id, ignore):
-            logger.info(f"연결 안내 생략 {code} {group}: {', '.join(missing) or '한도'}")
+        if missing:
+            logger.info(f"연결 안내 생략 {code} {group}: {', '.join(missing)}")
             retry_drop(channel_id)
+            return
+        # 자리가 나면 다음 동기화에서 올림
+        if live_limit(guild.id, 0, ignore) or linker_full(channel_id, ignore):
+            retry_add(channel_id, link)
             return
         again = False
         try:
