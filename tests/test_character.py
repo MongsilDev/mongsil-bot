@@ -60,10 +60,13 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(patch.stop)
 
     def test_find(self):
-        for text, title in (('나딘', '석궁 나딘'), ('활 나딘', '활 나딘'), ('나딘 활', '활 나딘'), ('활나딘', '활 나딘'), ('리다이린', '쌍절곤 리 다이린'),
-                            ('마를렌', '양손검 데비&마를렌'), ('나디', '석궁 나딘'), ('낟', '석궁 나딘')):
+        for text, title in (('나딘', '석궁 나딘'), ('활 나딘', '활 나딘'), ('나딘 활', '활 나딘'), ('활나딘', '활 나딘'), ('리다이린', '리 다이린'),
+                            ('마를렌', '데비&마를렌'), ('양손검 데비', '데비&마를렌'), ('나디', '석궁 나딘'), ('낟', '석궁 나딘')):
             self.assertEqual(character.pick(text).title, title, text)
         self.assertEqual([c.title for c in labs_tier.search('나딘')], ['석궁 나딘', '활 나딘'])
+        for args, title in (((6, '활', '나딘'), '활 나딘'), ((65, '양손검', '데비&마를렌'), '데비&마를렌'), ((10, '글러브', '리 다이린'), '글러브 리 다이린'),
+                            ((10, '', '리 다이린'), '리 다이린')):
+            self.assertEqual(labs_tier.title_of(*args), title)
 
     def test_ready_patch_first_and_new_character_from_newest_patch(self):
         self.assertEqual((labs_tier.find('활 나딘').games, labs_tier.find('활 나딘').label), (337, '13.3 패치'))
@@ -82,7 +85,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
 
     def test_mates_only_clear_difference(self):
         mates, season = labs_tier.mates(labs_tier.find('나딘'))
-        self.assertEqual(([(m.name, m.place) for m in mates], season), ([('동료1', 3.9), ('동료2', 4.0), ('동료0', 4.0)], '시즌 13'))
+        self.assertEqual(([(m.title, m.place) for m in mates], season), ([('동료1', 3.9), ('동료2', 4.0), ('동료0', 4.0)], '시즌 13'))
         self.assertEqual(labs_tier.mates(labs_tier.find('활 나딘'))[0], [])
 
     async def test_view(self):
@@ -128,7 +131,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
     async def test_suggest(self):
         cog = character.Character(mock.Mock())
         choices = await cog.suggest(mock.Mock(), '')
-        self.assertEqual(choices[0].value, '양손검 데비&마를렌')
+        self.assertEqual(choices[0].value, '데비&마를렌')
         self.assertEqual([c.value for c in await cog.suggest(mock.Mock(), '활 나')], ['활 나딘'])
 
 

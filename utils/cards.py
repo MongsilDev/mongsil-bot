@@ -336,15 +336,15 @@ def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str,
     return card.bytes()
 
 
-def mates_card(grade: str, season: str, mates: Sequence[Tuple[str, str, str, Optional[bytes]]]) -> bytes:
-    """mates는 무기, 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
+def mates_card(grade: str, season: str, mates: Sequence[Tuple[str, str, Optional[bytes]]]) -> bytes:
+    """mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
     base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
     low = mix(BLACK, base, .09)
     dim = mix(low, INK, .75)
     card = Card(124, low)
     card.text(PAD, 36, '잘 맞는 실험체', LABEL, dim)
     card.text(W - PAD, 36, season, LABEL, dim, align='r')
-    _people(card, 81, [(f'{weapon} {name}', place, face) for weapon, name, place, face in mates], mix(low, base, .25), dim, 'Bold')
+    _people(card, 81, mates, mix(low, base, .25), dim, 'Bold')
     return card.bytes()
 
 

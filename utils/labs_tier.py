@@ -40,7 +40,7 @@ class Combo(NamedTuple):
 
     @property
     def title(self) -> str:
-        return f'{self.weapon_name} {self.name}'
+        return title_of(self.char, self.weapon_name, self.name)
 
     @property
     def path(self) -> str:
@@ -50,8 +50,7 @@ class Combo(NamedTuple):
 
 class Mate(NamedTuple):
     key: str
-    name: str
-    weapon_name: str
+    title: str
     place: float
 
 
@@ -95,6 +94,12 @@ def combos() -> List[Combo]:
 
 def weapons_of(char: int) -> List[Combo]:
     return [c for c in combos() if c.char == char]
+
+
+def title_of(char: int, weapon_name: str, name: str) -> str:
+    """무기 이름은 무기가 둘 이상인 실험체만 표시"""
+    weapons = {c.weapon_name for c in weapons_of(char)} | {weapon_name}
+    return f'{weapon_name} {name}'.strip() if len(weapons) > 1 else name
 
 
 def search(text: str) -> List[Combo]:
@@ -153,4 +158,5 @@ def mates(combo: Combo) -> Tuple[List[Mate], str]:
         if me in (a, b) and n >= data['min'] and -diff > Z * PLACE_SD / math.sqrt(n + PAIR_K):
             found.append((diff, place, b if a == me else a))
     best = sorted(sorted(found)[:MATES], key=lambda f: f[1])
-    return [Mate(who[i]['key'], who[i]['name'], who[i]['weaponName'], place) for _, place, i in best], data['season']
+    return [Mate(who[i]['key'], title_of(who[i]['char'], who[i]['weaponName'], who[i]['name']), place)
+            for _, place, i in best], data['season']

@@ -82,7 +82,7 @@ async def result_layout(nickname: str, game: Dict[str, Any], tier: str) -> ui.La
     before = game.get('mmrBefore')
     gain = 0 if before is None else mmr - int(before)
     weapon = next((c.weapon_name for c in labs_tier.combos() if c.weapon == game.get('bestWeapon')), '')
-    played = (f"{weapon} {get_character_name(char)}".strip()
+    played = (labs_tier.title_of(char, weapon, get_character_name(char))
               + f", {int(game.get('playerKill') or 0)}킬 {int(game.get('playerAssistant') or 0)}어시")
     after = f"{mmr:,} RP"
     icon = TierSystem.get_tier_icon(tier or '미스릴')
