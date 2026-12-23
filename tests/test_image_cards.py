@@ -78,16 +78,15 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
             return await rank.build_rank_view(card[-1], 'Foo', user_id='u1')
 
     async def test_rank_images(self):
-        with mock.patch.object(cards, 'rank_card', side_effect=cards.rank_card) as top, \
-             mock.patch.object(cards, 'recent_card', side_effect=cards.recent_card) as below:
+        with mock.patch.object(cards, 'rank_card', side_effect=cards.rank_card) as drawn:
             view = await self.rank()
         self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
         self.assertEqual((view.uid, view.nickname, text(view)), ('u1', 'Foo', ''))
         self.assertIsNone(gallery(view).description)
-        self.assertEqual(sizes(view), {'rank.webp': (1080, 429), 'recent.webp': (1080, 438)})
+        self.assertEqual(sizes(view), {'rank.webp': (1080, 675)})
         cards.character_art.assert_awaited_once_with(90, None)
-        self.assertEqual(top.call_args.args[7], [('게임', '412'), ('승률', '13%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
-        self.assertEqual([m[1:3] for m in below.call_args.args[3]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
+        self.assertEqual(drawn.call_args.args[7], [('게임', '412'), ('승률', '13%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
+        self.assertEqual([m[1:3] for m in drawn.call_args.args[11]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
 
     async def test_most_used_skin(self):
         with mock.patch.object(cards, 'player_skins', mock.AsyncMock(return_value={90: 1090002})):
@@ -99,8 +98,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(sys.modules[__name__], 'RECENT', []):
             view = await self.rank()
             alone = await self.rank(characterStats=[])
-        self.assertEqual(list(sizes(view)), ['rank.webp', 'recent.webp'])
-        self.assertEqual(list(sizes(alone)), ['rank.webp'])
+        self.assertEqual((sizes(view), sizes(alone)), ({'rank.webp': (1080, 477)}, {'rank.webp': (1080, 366)}))
 
     def test_flow_from_first_game_of_season(self):
         self.assertEqual(rank.flow([{'gameRank': 8, 'mmrBefore': 0, 'mmrAfter': 120}]), ([8], 0, 120))
@@ -125,17 +123,18 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
             several = await playtime.create_playtime_card(self.stats()._replace(mode_counts={'랭크': 6, '일반': 2}))
         self.assertEqual(labels(view), ['DAK.GG'])
         self.assertIsNone(gallery(view).description)
-        self.assertEqual(list(sizes(view)), ['playtime.webp', 'hours.webp'])
-        self.assertEqual(drawn.call_args_list[0].args[3:], ([('게임', '8'), ('하루 평균', '21분'), ('게임당', '19분')], []))
+        self.assertEqual(list(sizes(view)), ['playtime.webp'])
+        self.assertEqual(drawn.call_args_list[0].args[3:5], ([('게임', '8'), ('하루 평균', '21분'), ('게임당', '19분')], []))
         self.assertEqual(drawn.call_args_list[1].args[4], [('랭크', '6'), ('일반', '2')])
         self.assertGreater(sizes(several)['playtime.webp'][1], sizes(view)['playtime.webp'][1])
+        # PC 디스코드는 550x350보다 긴 그림을 줄여서 표시
+        self.assertLessEqual(sizes(several)['playtime.webp'][1], 1080 * 350 / 550)
 
     async def test_playtime_text_card_when_drawing_fails(self):
-        for name in ('playtime_card', 'hours_card'):
-            with mock.patch.object(cards, name, broken):
-                view = await playtime.create_playtime_card(self.stats())
-            self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일 대비 **+1시간 40분** | 8게임', text(view))
-            self.assertIn('하루 평균 **21분** | 게임당 **19분**', text(view))
+        with mock.patch.object(cards, 'playtime_card', broken):
+            view = await playtime.create_playtime_card(self.stats())
+        self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일 대비 **+1시간 40분** | 8게임', text(view))
+        self.assertIn('하루 평균 **21분** | 게임당 **19분**', text(view))
 
     async def test_playtime_total_and_average_agree(self):
         stats = self.stats()
@@ -186,7 +185,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())
-        self.assertIn('width="1080" height="429"', html)
+        self.assertIn('width="1080" height="675"', html)
 
 
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):

@@ -114,19 +114,15 @@ async def create_rank_card(
     art, *faces = await asyncio.gather(*([cards.character_art(most[0][0], (skins or {}).get(most[0][0]))] if most else [asyncio.sleep(0)]),
                                        *(cards.character_face(code, (skins or {}).get(code)) for code, *_ in most))
     places, start_rp, _ = flow(recent) if recent else ([], 0, 0)
-    images = {'rank.webp': cards.render(cards.rank_card, actual_nickname, " | ".join(filter(None, [season_name, place])), tier, icon, mmr,
-                                        line, ratio, season_stats(stats), art)}
-    if recent or most:
-        images['recent.webp'] = cards.render(
-            cards.recent_card, icon, start_rp, [(int(g['mmrAfter']), p) for g, p in zip(reversed(recent or []), places)],
-            [(get_character_name(code), f'{games:,}게임', f'승률 {win:.0f}%', face) for (code, games, win), face in zip(most, faces)])
-    drawn = await asyncio.gather(*images.values())
-    if not all(drawn):
+    image = await cards.render(
+        cards.rank_card, actual_nickname, " | ".join(filter(None, [season_name, place])), tier, icon, mmr, line, ratio, season_stats(stats), art,
+        start_rp, [(int(g['mmrAfter']), p) for g, p in zip(reversed(recent or []), places)],
+        [(get_character_name(code), f'{games:,}게임', f'승률 {win:.0f}%', face) for (code, games, win), face in zip(most, faces)])
+    if not image:
         return None
 
     view = RankView(client, actual_nickname) if client else ui.LayoutView()
-    for name, data in zip(images, drawn):
-        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, name, data))))
+    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'rank.webp', image))))
     view.add_item(link_row(view, actual_nickname))
     return view
 

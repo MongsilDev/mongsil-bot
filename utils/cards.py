@@ -200,78 +200,65 @@ def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[byte
 
 
 def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: str, ratio: Optional[float],
-              stats: Sequence[Tuple[str, str]], art: Optional[bytes]) -> bytes:
-    """티어와 RP, 이번 시즌 수치"""
+              stats: Sequence[Tuple[str, str]], art: Optional[bytes], start: int = 0, games: Sequence[Tuple[int, int]] = (),
+              most: Sequence[Tuple[str, str, str, Optional[bytes]]] = ()) -> bytes:
+    """티어와 RP, 시즌 수치, 최근 게임, 많이 한 실험체. games는 오래된 순이고 항목은 게임 뒤 RP와 순위. most는 이름, 게임 수, 승률, 얼굴 그림"""
     base = rgb(TIER_COLOURS.get(icon, TIER_COLOURS['0']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .45)
-    top = 206
-    card = Card(top + 80, bg)
+    dim, top = mix(low, INK, .75), 170
+    values = [start] + [rp for rp, _ in games]
+    high, least = max(values), min(values)
+    flow = high > least and len(games) > 1
+    recent = top + 74
+    people = recent + ((132 if flow else 74) if games else 0)
+    card = Card(people + (74 if most else 0), bg)
     if art:
         _paste_art(card, art, top)
     else:
         _paste_tier(card, icon, W - PAD - 130, (top - 130) / 2, 130)
-    card.text(PAD, 44, nickname, NAME, limit=400, weight='Bold')
-    card.text(PAD, 70, season, LABEL, mix(bg, INK, .75), limit=400)
+    card.text(PAD, 42, nickname, NAME, limit=400, weight='Bold')
+    card.text(PAD, 67, season, LABEL, mix(bg, INK, .75), limit=400)
     x = float(PAD)
     if art:
-        _paste_tier(card, icon, PAD - 5, 90, 36)
+        _paste_tier(card, icon, PAD - 5, 81, 36)
         x += 34
-    card.text(x, 116, tier, NAME, tint)
-    width = card.text(PAD - 2, 162, f'{mmr:,}', HERO, INK, 'Bold')
-    card.text(PAD + 5 + width, 162, 'RP', VALUE)
+    card.text(x, 107, tier, NAME, tint)
+    x = PAD + 5 + card.text(PAD - 2, 152, f'{mmr:,}', HERO, INK, 'Bold')
+    x += card.text(x, 152, 'RP', VALUE) + 14
     if line:
-        card.text(PAD, 188, line, LABEL, mix(bg, INK, .86), limit=400)
+        card.text(x, 152, line, LABEL, mix(bg, INK, .86))
     card.rect(0, top, W, card.image.height / SCALE, low)
     card.rect(0, top, W, top + 4, mix(bg, base, .35))
     if ratio:
         card.rect(0, top, W * ratio, top + 4, tint)
-    _stats(card, top + 34, stats, mix(low, INK, .75))
-    return card.bytes()
-
-
-def recent_card(icon: str, start: int, games: Sequence[Tuple[int, int]],
-                most: Sequence[Tuple[str, str, str, Optional[bytes]]]) -> bytes:
-    """최근 게임의 RP 흐름과 순위, 많이 한 실험체. games는 오래된 순이고 항목은 게임 뒤 RP와 순위. most는 이름, 게임 수, 승률, 얼굴 그림"""
-    base = rgb(TIER_COLOURS.get(icon, TIER_COLOURS['0']))
-    low, tint = mix(BLACK, base, .09), mix(base, (255, 255, 255), .45)
-    dim, columns, row = mix(low, INK, .75), 10, 28
-    rows = (len(games) + columns - 1) // columns
-    values = [start] + [rp for rp, _ in games]
-    high, least = max(values), min(values)
-    chips = 146 if high > least else 54
-    split = chips + rows * row + 8 if games else 0
-    card = Card(split + (82 if most else 0), low)
+    _stats(card, top + 32, stats, dim)
     if games:
+        card.rect(PAD, recent, W - PAD, recent + 1, mix(low, INK, .16))
         gain = values[-1] - start
-        x = PAD + card.text(PAD, 36, f'최근 {len(games)}게임', LABEL, dim) + 18
-        x += card.text(x, 36, '평균 순위', LABEL, dim) + 7
-        card.text(x, 36, f'{sum(p for _, p in games) / len(games):.1f}위', LABEL, weight='Bold')
-        card.text(W - PAD, 36, f'{gain:+,} RP'.replace('-', '−') if gain else '0 RP', LABEL, weight='Bold', align='r')
-        if high > least:
-            points = [(PAD + 6 + i / (len(values) - 1) * (W - PAD * 2 - 12), 110 - (v - least) / (high - least) * 36)
-                      for i, v in enumerate(values)]
+        x = PAD + card.text(PAD, recent + 30, f'최근 {len(games)}게임', LABEL, dim) + 18
+        x += card.text(x, recent + 30, '평균 순위', LABEL, dim) + 7
+        card.text(x, recent + 30, f'{sum(p for _, p in games) / len(games):.1f}위', LABEL, weight='Bold')
+        x = W - PAD - card.text(W - PAD, recent + 30, f'{gain:+,} RP'.replace('-', '−') if gain else '0 RP', LABEL, weight='Bold', align='r') - 18
+        for name, value in (('최고', high), ('최저', least)) if flow else ():
+            x -= card.text(x, recent + 30, f'{value:,}', LABEL, align='r') + 6
+            x -= card.text(x, recent + 30, name, LABEL, dim, align='r') + 14
+        columns, gap = max(10, len(games)), 5
+        cell = (W - PAD * 2 - gap * (columns - 1)) / columns
+        chips = people - 34
+        if flow:
+            # 점마다 바로 아래 칸이 그 게임의 순위
+            points = [(PAD + max(0.0, (i - .5) * (cell + gap) - gap / 2), chips - 14 - (v - least) / (high - least) * 32) for i, v in enumerate(values)]
             _curve(card, visual._smooth(points), tint)
             card.dot(*points[-1], 5.5, INK)
-            for value, y in ((high, 64), (least, 132)):
-                # 지금 RP는 위 카드에 있음
-                if value == values[-1]:
-                    continue
-                half = card.width(f'{value:,}', LABEL) / 2
-                at, level = points[values.index(value)]
-                card.dot(at, level, 3.5, tint)
-                card.text(min(max(at, PAD + half), W - PAD - half), y, f'{value:,}', LABEL, dim, align='m')
-        gap = 6
-        cell = (W - PAD * 2 - gap * (columns - 1)) / columns
         for i, (_, place) in enumerate(games):
-            x, y = PAD + i % columns * (cell + gap), chips + i // columns * row
+            x = PAD + i * (cell + gap)
             fill, ink = ((mix(low, tint, .55), INK) if place == 1 else (mix(low, base, .30), INK) if place <= 3
                          else (mix(low, INK, .05), dim))
-            card.rounded(x, y, x + cell, y + 22, 5, fill)
-            card.text(x + cell / 2, y + 17, str(place), LABEL, ink, align='m')
+            card.rounded(x, chips, x + cell, chips + 22, 5, fill)
+            card.text(x + cell / 2, chips + 17, str(place), LABEL, ink, align='m')
     if most:
-        if games:
-            card.rect(PAD, split + 4, W - PAD, split + 5, mix(low, INK, .16))
-        _people(card, split + 43, [(name, f'{count}  {win}', face) for name, count, win, face in most], mix(low, base, .25), dim)
+        card.rect(PAD, people, W - PAD, people + 1, mix(low, INK, .16))
+        _people(card, people + 37, [(name, f'{count}  {win}', face) for name, count, win, face in most], mix(low, base, .25), dim)
     return card.bytes()
 
 
@@ -310,21 +297,22 @@ def _stats(card: Card, y: float, stats: Sequence[Tuple[str, str]], dim) -> None:
         x += cell + min(gap, 110)
 
 
-def _hero(card: Card, y: float, parts: Sequence[Tuple[str, str]]) -> None:
-    """큰 숫자와 단위"""
+def _hero(card: Card, y: float, parts: Sequence[Tuple[str, str]]) -> float:
+    """큰 숫자와 단위. 끝난 자리를 돌려줌"""
     x = PAD - 2.0
     for value, unit in parts:
         x += card.text(x, y, value, HERO, INK, 'Bold') + 4
         x += card.text(x, y, unit, VALUE) + 11
+    return x
 
 
 def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], loadout: Sequence[Tuple[str, str]],
-                   art: Optional[bytes]) -> bytes:
-    """티어와 수치. loadout은 가장 많이 쓰는 특성과 전술 스킬"""
+                   art: Optional[bytes], season: str = '', mates: Sequence[Tuple[str, str, Optional[bytes]]] = ()) -> bytes:
+    """티어와 수치, 잘 맞는 실험체. loadout은 가장 많이 쓰는 특성과 전술 스킬. mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
     base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
-    top = 176
-    card = Card(top + 80, bg)
+    dim, top, split = mix(low, INK, .75), 176, 252
+    card = Card(split + (114 if mates else 0), bg)
     if art:
         _paste_art(card, art, top)
     card.text(PAD, 44, title, NAME, limit=400, weight='Bold')
@@ -332,51 +320,39 @@ def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str,
     width = card.text(PAD - 1, 146, grade, HERO, tint, 'Bold')
     card.text(PAD + 6 + width, 146, '티어', VALUE)
     card.rect(0, top, W, card.image.height / SCALE, low)
-    _stats(card, top + 32, [*stats, *loadout], mix(low, INK, .75))
+    _stats(card, top + 32, [*stats, *loadout], dim)
+    if mates:
+        card.rect(PAD, split, W - PAD, split + 1, mix(low, INK, .16))
+        card.text(PAD, split + 30, '잘 맞는 실험체', LABEL, dim)
+        card.text(W - PAD, split + 30, season, LABEL, dim, align='r')
+        _people(card, split + 74, mates, mix(low, base, .25), dim, 'Bold')
     return card.bytes()
 
 
-def mates_card(grade: str, season: str, mates: Sequence[Tuple[str, str, Optional[bytes]]]) -> bytes:
-    """mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
-    base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
-    low = mix(BLACK, base, .09)
-    dim = mix(low, INK, .75)
-    card = Card(124, low)
-    card.text(PAD, 36, '잘 맞는 실험체', LABEL, dim)
-    card.text(W - PAD, 36, season, LABEL, dim, align='r')
-    _people(card, 81, mates, mix(low, base, .25), dim, 'Bold')
-    return card.bytes()
-
-
-def playtime_card(nickname: str, minutes: int, compare: str, stats: Sequence[Tuple[str, str]], modes: Sequence[Tuple[str, str]]) -> bytes:
+def playtime_card(nickname: str, minutes: int, compare: str, stats: Sequence[Tuple[str, str]], modes: Sequence[Tuple[str, str]],
+                  rows: Sequence[Tuple[str, Sequence[float], str]]) -> bytes:
+    """7일 합계와 날짜별 24시간 표. rows는 날짜, 시간대별 초, 하루 합계. 칸이 밝을수록 오래 플레이한 시각"""
     base = rgb(COLOURS['playtime'])
     bg, low = mix(BLACK, base, .20), mix(BLACK, base, .10)
-    dim, top = mix(low, INK, .75), 148 if compare else 122
-    card = Card(top + (112 if modes else 80), bg)
-    title = card.text(W - PAD, 44, '최근 7일 플레이 시간', LABEL, mix(bg, INK, .75), align='r')
-    card.text(PAD, 44, nickname, NAME, limit=W - PAD * 2 - title - 24, weight='Bold')
-    hours, rest = divmod(minutes, 60)
-    _hero(card, 98, [(str(v), unit) for v, unit in ((hours, '시간'), (rest, '분')) if v or (unit == '분' and not hours)])
-    if compare:
-        card.text(PAD, 126, compare, LABEL, mix(bg, INK, .86))
-    card.rect(0, top, W, card.image.height / SCALE, low)
-    _stats(card, top + 32, stats, dim)
-    if modes:
-        x = float(PAD)
-        for name, count in modes:
-            x += card.text(x, top + 91, name, LABEL, dim) + 6
-            x += card.text(x, top + 91, f'{count}게임', LABEL, weight='Bold') + 22
-    return card.bytes()
-
-
-def hours_card(rows: Sequence[Tuple[str, Sequence[float], str]]) -> bytes:
-    """날짜별 24시간 표. rows는 날짜, 시간대별 초, 하루 합계. 칸이 밝을수록 오래 플레이한 시각"""
-    base = rgb(COLOURS['playtime'])
-    low = mix(BLACK, base, .10)
-    dim, tint = mix(low, INK, .75), mix(base, (255, 255, 255), .62)
-    row, gap, left, top, right = 26, 3, 108, 22, W - 130
+    dim, tint, head = mix(low, INK, .75), mix(base, (255, 255, 255), .62), 116
+    row, gap, left, right = 25, 3, 108, W - 130
+    split = head + (104 if modes else 74)
+    top = split + 20
     bottom = top + row * len(rows)
-    card = Card(bottom + 38, low)
+    card = Card(bottom + 36, bg)
+    title = card.text(W - PAD, 42, '최근 7일 플레이 시간', LABEL, mix(bg, INK, .75), align='r')
+    card.text(PAD, 42, nickname, NAME, limit=W - PAD * 2 - title - 24, weight='Bold')
+    hours, rest = divmod(minutes, 60)
+    x = _hero(card, 96, [(str(v), unit) for v, unit in ((hours, '시간'), (rest, '분')) if v or (unit == '분' and not hours)])
+    if compare:
+        card.text(x + 6, 96, compare, LABEL, mix(bg, INK, .86))
+    card.rect(0, head, W, card.image.height / SCALE, low)
+    _stats(card, head + 30, stats, dim)
+    x = float(PAD)
+    for name, count in modes:
+        x += card.text(x, head + 87, name, LABEL, dim) + 6
+        x += card.text(x, head + 87, f'{count}게임', LABEL, weight='Bold') + 22
+    card.rect(PAD, split, W - PAD, split + 1, mix(low, INK, .16))
     cell = (right - left) / 24
     peak = max(max(values) for _, values, _ in rows) or 1
     for r, (day, values, total) in enumerate(rows):
@@ -388,7 +364,7 @@ def hours_card(rows: Sequence[Tuple[str, Sequence[float], str]]) -> bytes:
             colour = mix(mix(low, base, .45), tint, (value / peak) ** .8) if value > 0 else mix(low, (255, 255, 255), .06)
             card.rounded(x, y, x + cell - gap, y + row - 4, 3, colour)
     for hour in (0, 6, 12, 18):
-        card.text(left + hour * cell, bottom + 20, f'{hour}시', LABEL, dim)
+        card.text(left + hour * cell, bottom + 18, f'{hour}시', LABEL, dim)
     return card.bytes()
 
 
@@ -485,37 +461,56 @@ Cut = Tuple[str, str, str, str, str, str]
 Outlook = Tuple[str, int, Sequence[Tuple[datetime, float]], Sequence[Tuple[datetime, float, float, float]]]
 
 
-def cut_card(sub: str, cuts: Sequence[Cut], rows: Sequence[Outlook], now: datetime) -> bytes:
-    """이터컷 기록과 시즌 종료까지의 예상. cuts는 이름, 아이콘, RP, 하루 증감, 종료 예상, 예상 범위이고 비어 있으면 그래프만 그림.
-    rows는 이름, 색, 지금으로 끝나는 기록, 날마다 시각, 가운데, 낮은 값, 높은 값"""
+def cut_card(sub: str, cuts: Sequence[Cut], rows: Sequence[Outlook], now: datetime, values: Sequence[int] = (),
+             tops: Sequence[Tuple[str, str]] = (), edges: Sequence[Tuple[int, str]] = ()) -> bytes:
+    """이터컷 기록, 시즌 종료까지의 예상, 상위권 RP 분포. cuts는 이름, 아이콘, RP, 하루 증감, 종료 예상, 예상 범위.
+    rows는 이름, 색, 지금으로 끝나는 기록, 날마다 시각, 가운데, 낮은 값, 높은 값. tops는 주요 순위 RP, edges는 컷 RP와 색. 비어 있는 자료는 자리를 만들지 않음"""
     base = rgb(COLOURS['cut'])
-    bg, low_bg = mix(BLACK, base, .20), mix(BLACK, base, .09)
-    dim, head = mix(low_bg, INK, .75), 178 if cuts else 0
-    top, bottom, left, right = head + 52, head + 226, 88, W - PAD
-    card = Card(bottom + 40, bg)
-    card.rect(0, head, W, bottom + 40, low_bg)
-    soft = mix(bg, INK, .75)
+    bg, low = mix(BLACK, base, .20), mix(BLACK, base, .09)
+    dim, soft, head = mix(low, INK, .75), mix(bg, INK, .75), 0 if not cuts else 160 if any(cut[4] for cut in cuts) else 136
+    top, bottom = head + 52, head + 220
+    card = Card(bottom + (76 if tops else 38), bg)
+    card.rect(0, head, W, card.image.height / SCALE, low)
     if cuts:
-        card.text(PAD, 44, '이터컷', NAME, weight='Bold')
-        card.text(W - PAD, 44, sub, LABEL, soft, align='r')
+        card.text(PAD, 40, '이터컷', NAME, weight='Bold')
+        card.text(W - PAD, 40, sub, LABEL, soft, align='r')
     for i, (name, icon, value, change, final, span) in enumerate(cuts):
         x = PAD + i * (W - PAD * 2) / 2
-        _paste_tier(card, icon, x - 5, 61, 34)
-        card.text(x + 32, 84, name, VALUE)
+        _paste_tier(card, icon, x - 5, 51, 34)
+        card.text(x + 32, 74, name, VALUE)
         about, number = value.startswith('약 '), value.removeprefix('약 ')
-        at = x + (card.text(x, 130, '약', VALUE) + 6 if about else -1)
-        at += card.text(at, 130, number, HERO, weight='Bold') + 7
-        at += card.text(at, 130, 'RP', VALUE) + 14
-        for at, y, label, number in ((at, 130, '24시간', change), (x, 157, '종료 예상', final)):
+        at = x + (card.text(x, 117, '약', VALUE) + 6 if about else -1)
+        at += card.text(at, 117, number, HERO, weight='Bold') + 7
+        at += card.text(at, 117, 'RP', VALUE) + 14
+        for at, y, label, number in ((at, 117, '24시간', change), (x, 143, '종료 예상', final)):
             if number:
                 at += card.text(at, y, label, LABEL, soft) + 6
                 at += card.text(at, y, number, LABEL, weight='Bold') + 8
         if span:
-            card.text(at, 157, span, LABEL, soft)
+            card.text(at, 143, span, LABEL, soft)
+    split = 446 if rows and values else W - PAD if rows else PAD - 30
+    if rows:
+        _outlook(card, rows, now, PAD + 58, split, top, bottom, low)
+        _legend(card, head + 31, [(name, mix(rgb(colour), (255, 255, 255), .2)) for name, colour, *_ in rows])
+    if values:
+        _spread(card, values, edges, split + 30, W - PAD, top, bottom, low)
+        card.text(W - PAD, head + 31, f'상위 {len(values):,}명', LABEL, dim, align='r')
+    x = float(PAD)
+    if tops:
+        card.rect(PAD, bottom + 38, W - PAD, bottom + 39, mix(low, INK, .16))
+    for name, value in tops:
+        x += card.text(x, bottom + 63, name, LABEL, dim) + 7
+        x += card.text(x, bottom + 63, value, LABEL, weight='Bold') + 28
+    return card.bytes()
+
+
+def _outlook(card: Card, rows: Sequence[Outlook], now: datetime, left: float, right: float, top: float, bottom: float, bg) -> None:
+    """지난 컷과 예상 범위"""
+    dim = mix(bg, INK, .75)
     first = min(past[0][0] for _, _, past, _ in rows)
-    end = max(future[-1][0] for *_, future in rows)
+    end = max(points[-1][0] for *_, past, future in rows for points in (past, future) if points)
     values = [v for _, _, past, _ in rows for _, v in past] + [v for *_, future in rows for f in future for v in f[2:]]
-    pad = (max(values) - min(values)) * .1
+    pad = max(10, (max(values) - min(values)) * .1)
     ticks = visual._ticks(min(values) - pad, max(values) + pad, 4)
     low, high = ticks[0], ticks[-1]
 
@@ -524,13 +519,13 @@ def cut_card(sub: str, cuts: Sequence[Cut], rows: Sequence[Outlook], now: dateti
 
     for v in ticks:
         y = at_point(now, v)[1]
-        card.rect(left, y, right, y + 1, mix(low_bg, INK, .14))
+        card.rect(left, y, right, y + 1, mix(bg, INK, .14))
         card.text(left - 12, y + 6, f'{v:,.0f}', LABEL, dim, align='r')
     x_now = at_point(now, low)[0]
-    card.rect(x_now - .7, top, x_now + .7, bottom, mix(low_bg, INK, .45))
-    for _, colour, past, future in rows:
+    card.rect(x_now - .7, top, x_now + .7, bottom, mix(bg, INK, .45))
+    for _, colour, past, future in (row for row in rows if row[3]):
         band = [at_point(*past[-1])] + [at_point(t, hi) for t, _, _, hi in future] + [at_point(t, lo) for t, _, lo, _ in reversed(future)]
-        card.shape(mix(low_bg, rgb(colour), .3), lambda d, to: d.polygon([to(x, y) for x, y in band], fill=255))
+        card.shape(mix(bg, rgb(colour), .3), lambda d, to: d.polygon([to(x, y) for x, y in band], fill=255))
     for _, colour, past, future in rows:
         ink = mix(rgb(colour), (255, 255, 255), .2)
         done, ahead = [at_point(t, v) for t, v in past], [at_point(*past[-1])] + [at_point(t, v) for t, v, _, _ in future]
@@ -539,17 +534,15 @@ def cut_card(sub: str, cuts: Sequence[Cut], rows: Sequence[Outlook], now: dateti
         for a, b in list(zip(ahead, ahead[1:]))[::2]:
             _curve(card, [a, b], ink)
         for px_, py_ in (done[-1], ahead[-1]):
-            card.dot(px_, py_, 7.5, low_bg)
+            card.dot(px_, py_, 7.5, bg)
             card.dot(px_, py_, 5.5, ink)
-    _legend(card, head + 32, [(name, mix(rgb(colour), (255, 255, 255), .2)) for name, colour, *_ in rows])
     half = card.width('오늘', LABEL) / 2
-    start_text, end_text = f'{first.astimezone(KST):%-m/%-d}', f'{end.astimezone(KST):%-m/%-d} 종료'
-    x_now = min(max(x_now, left + half), right - card.width(end_text, LABEL) - 16 - half)
+    start_text, end_text = f'{first.astimezone(KST):%-m/%-d}', f'{end.astimezone(KST):%-m/%-d} 종료' if end > now else ''
+    x_now = min(max(x_now, left + half), right - (card.width(end_text, LABEL) + 16 if end_text else 0) - half)
     card.text(x_now, bottom + 24, '오늘', LABEL, align='m')
     if x_now - half - 16 > left + card.width(start_text, LABEL):
         card.text(left, bottom + 24, start_text, LABEL, dim)
     card.text(right, bottom + 24, end_text, LABEL, dim, align='r')
-    return card.bytes()
 
 
 def _legend(card: Card, y: float, items: Sequence[Tuple[str, Tuple[int, int, int]]]) -> None:
@@ -559,31 +552,25 @@ def _legend(card: Card, y: float, items: Sequence[Tuple[str, Tuple[int, int, int
         x += 18 + card.text(x + 18, y, name, LABEL) + 20
 
 
-def spread_card(values: Sequence[int], stats: Sequence[Tuple[str, str]], cuts: Sequence[Tuple[int, str, int]]) -> bytes:
-    """주요 순위 RP와 분포 막대. cuts는 컷 RP, 이름, 색. 상위 20명의 긴 꼬리는 마지막 막대에 합침"""
-    low_bg, step = mix(BLACK, rgb(COLOURS['cut']), .09), 50
-    dim = mix(low_bg, INK, .75)
-    top, bottom, left, right = 148, 238, PAD, W - PAD
-    card = Card(bottom + 40, low_bg)
-    _stats(card, 36, stats, dim)
+def _spread(card: Card, values: Sequence[int], edges: Sequence[Tuple[int, str]], left: float, right: float, top: float, bottom: float, bg) -> None:
+    """RP 분포 막대. 상위 20명의 긴 꼬리는 마지막 막대에 합침"""
+    dim, step = mix(bg, INK, .75), 50 if right - left > 400 else 100
     low = min(values) // step * step
     cap = sorted(values, reverse=True)[min(19, len(values) - 1)]
     high = low + ((cap - low) // step + 1) * step
-    ordered = sorted(cuts, reverse=True)
+    ordered = sorted(edges, reverse=True)
     bins = [0] * ((high - low) // step)
     for v in values:
         bins[min((v - low) // step, len(bins) - 1)] += 1
     slot, peak = (right - left) / len(bins), max(bins)
+    top += 20
     for i, count in enumerate(bins):
         # 컷이 막대 가운데에 걸리면 막대 색은 구간 중앙값 기준
-        colour = next((rgb(c) for rp, _, c in ordered if low + (i + .5) * step >= rp), mix(low_bg, INK, .3))
+        colour = next((rgb(c) for rp, c in ordered if low + (i + .5) * step >= rp), mix(bg, INK, .3))
         if count:
             card.rect(left + i * slot + .7, bottom - max(count / peak * (bottom - top), 2), left + (i + 1) * slot - .7, bottom, colour)
-    tallest = bins.index(peak)
-    label = f'{peak}명'
+    tallest, label = bins.index(peak), f'{peak}명'
     card.text(max(left + (tallest + .5) * slot, left + card.width(label, LABEL) / 2), top - 7, label, LABEL, align='m')
-    card.text(right, 106, f'상위 {len(values):,}명', LABEL, dim, align='r')
-    _legend(card, 106, [(f'{name} {rp:,}~', rgb(c)) for rp, name, c in ordered])
     ends = [(left, f'{low:,}', 'l'), (right, f'{high - step:,} 이상' if max(values) >= high else f'{high:,}', 'r')]
     edge = left + card.width(ends[0][1], LABEL) + 20
     for x, text, align in ends:
@@ -594,4 +581,3 @@ def spread_card(values: Sequence[int], stats: Sequence[Tuple[str, str]], cuts: S
         if middle - half >= edge and middle + half <= limit:
             card.text(middle, bottom + 24, f'{v:,.0f}', LABEL, dim, align='m')
             edge = middle + half + 20
-    return card.bytes()

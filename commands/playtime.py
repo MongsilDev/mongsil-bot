@@ -252,14 +252,11 @@ async def create_playtime_card(stats: PlayTimeStats) -> ui.LayoutView:
     modes = [(name, f'{count:,}') for name, count in stats.mode_counts.items()] if len(stats.mode_counts) > 1 else []
     rows = [(f'{d.month}/{d.day} {WEEKDAYS[d.weekday()]}', hours, _short(stats.daily_stats[d]))
             for d, hours in zip(sorted(stats.daily_stats), stats.hourly)]
-    top, below = await asyncio.gather(
-        cards.render(cards.playtime_card, stats.nickname, _shown_minutes(stats), _compare(stats), _stat_items(stats), modes),
-        cards.render(cards.hours_card, rows))
-    if not (top and below):
+    image = await cards.render(cards.playtime_card, stats.nickname, _shown_minutes(stats), _compare(stats), _stat_items(stats), modes, rows)
+    if not image:
         return create_playtime_layout(stats)
     view = ui.LayoutView()
-    for name, data in (('playtime.webp', top), ('hours.webp', below)):
-        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, name, data))))
+    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'playtime.webp', image))))
     view.add_item(dakgg_row(stats.nickname))
     return view
 

@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import time
 import unittest
@@ -7,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import helpers  # noqa: F401
+from PIL import Image
 
 from commands import rating
 from utils import cards, labs_cut, rank_history, visual
@@ -77,7 +79,7 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         view = asyncio.run(rating.create_rating_layout(labs_cut.cut(41), '정규 시즌 12', 41))
         text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
         self.assertIn(':00 기준', text)
-        self.assertIn('늦어지고', text)
+        self.assertIn('갱신 지연', text)
 
     def test_top_needs_same_season(self):
         self.top.write_text(json.dumps({'at': 0, 'season': 41, 'topRanks': [{'nickname': 'a', 'rank': 1, 'mmr': 9000}]}))
@@ -92,14 +94,14 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         data['tiers']['eternity'].update(cut=8600, dropped=3, estimated=False,
                                          forecast=[[now + i * 86400, 8600.0 + i, 8590.0, 8700.0, 8580.0] for i in range(1, 10)])
         ranked = [{'nickname': f'p{i}', 'rank': i + 1, 'mmr': 11000 - i * 3} for i in range(1000)]
-        with mock.patch.object(cards, 'cut_card', side_effect=cards.cut_card) as cut, \
-             mock.patch.object(cards, 'spread_card', side_effect=cards.spread_card) as spread:
+        with mock.patch.object(cards, 'cut_card', side_effect=cards.cut_card) as cut:
             view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
-            self.assertEqual(sorted(visual.attached(view)), ['cut_outlook.webp', 'cut_spread.webp'])
+            self.assertEqual(list(visual.attached(view)), ['cut.webp'])
+            self.assertLessEqual(Image.open(io.BytesIO(visual.attached(view)['cut.webp'])).height, 1080 * 350 / 550)
             self.assertFalse([c for c in view.walk_children() if hasattr(c, 'content')])
             self.assertEqual(cut.call_args.args[1][0], ('이터니티 300위', '10', '8,600', '', '8,610', '8,590~8,700'))
-            self.assertEqual(spread.call_args.args[1], [('1위', '11,000'), ('100위', '10,703'), ('500위', '9,503')])
-            cut.side_effect = spread.side_effect = ValueError
+            self.assertEqual(cut.call_args.args[5], [('1위', '11,000'), ('100위', '10,703'), ('500위', '9,503')])
+            cut.side_effect = ValueError
             view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
         text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
         self.assertIn('종료 예상 **8,610** 8,590~8,700', text)

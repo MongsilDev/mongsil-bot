@@ -56,19 +56,15 @@ class CharacterView(CooldownLayoutView):
         mates, season = labs_tier.mates(combo)
         art, *faces = await asyncio.gather(cards.labs_image(f'half/{combo.key}.v1'),
                                            *(cards.labs_image(f'char/{m.key}.v2') for m in mates))
-        image, below = await asyncio.gather(
-            cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), combo.loadout, art),
-            cards.render(cards.mates_card, combo.grade, season,
-                         [(m.title, place_text(m), face) for m, face in zip(mates, faces)]) if mates else asyncio.sleep(0))
+        image = await cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), combo.loadout, art,
+                                   season, [(m.title, place_text(m), face) for m, face in zip(mates, faces)])
         # 그리는 동안 다른 무기를 눌렀으면 나중에 누른 쪽만 반영
         if self.combo != combo:
             return self
         self.clear_items()
         visual.attached(self).clear()
-        if image and (below or not mates):
-            for name, data in (('character.webp', image), ('mates.webp', below)):
-                if data:
-                    self.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(self, name, data))))
+        if image:
+            self.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(self, 'character.webp', image))))
         else:
             items = [ui.TextDisplay(f"### {combo.title}\n-# {head_line(combo)}"),
                      ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어", *(f'{k} **{v}**' for k, v in (*stat_items(combo), *combo.loadout))]))]
