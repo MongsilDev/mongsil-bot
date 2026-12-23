@@ -1399,6 +1399,10 @@ a.grow:hover {
   color: var(--fg);
 }
 
+.doc .doc-table [data-label="국가"] {
+  white-space: nowrap;
+}
+
 /* 고르기 */
 .select {
   appearance: none;
