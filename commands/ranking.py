@@ -72,6 +72,12 @@ def format_user_text(u: RankUser, highlight: bool = False) -> str:
 GUILD_RANKS = 20
 
 
+# 1,000명의 전적은 게임 API 호출 2,000번이라 카드와 유저가 달라도 함께 씀
+STATS_TTL = 600
+_stats: Dict[Tuple[int, str], Tuple[float, Dict]] = {}
+# 카드를 여러 개 열어도 한 사람은 1초에 한 번만 넘김
+_clicks: Dict[int, float] = {}
+
 _guild_ranking_cache: Dict[tuple, tuple] = {}
 _guild_ranking_running: Dict[tuple, asyncio.Task] = {}
 
@@ -125,6 +131,7 @@ async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int)
 class PaginationView(CooldownLayoutView):
     def __init__(self, client: ERClient, season_id: int, total_pages: int, first_page_users: List[RankUser], season_name: str):
         super().__init__(timeout=config.view_timeout_interactive)
+        self._cooldowns = _clicks
         self.client = client
         self.season_id = season_id
         self.current_page = 1
@@ -306,6 +313,33 @@ class FindRankModal(ui.Modal, title="내 순위 찾기"):
         await self.view.find(interaction, self.nickname.value.strip())
 
 
+async def player_stats(client: ERClient, season_id: int, nickname: str) -> Dict:
+    """RankUser에 넣는 전적. 조회하지 못하면 빈 dict"""
+    now = time.monotonic()
+    for key in [k for k, (at, _) in _stats.items() if now - at >= STATS_TTL]:
+        del _stats[key]
+    if saved := _stats.get((season_id, nickname)):
+        return saved[1]
+    try:
+        user_id = await client.get_user_nickname(nickname)
+        stats = await fetch_user_stats_solo(client, user_id, season_id) if user_id else None
+    except NotFoundError:
+        stats = None
+    except Exception:
+        return {}
+    found = {}
+    if stats:
+        chars = stats.get('characterStats') or []
+        found = {
+            'games': int(stats.get('totalGames', 0)),
+            'wins': int(stats.get('totalWins', 0)),
+            'avg_rank': float(stats.get('averageRank', 0.0)),
+            'top_character': max(chars, key=lambda c: c.get('totalGames', 0)).get('characterCode', 0) if chars else 0,
+        }
+    _stats[season_id, nickname] = now, found
+    return found
+
+
 async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> Optional[List[RankUser]]:
     """랭킹 정보를 가져옵니다. 유저별 통계는 병렬로 조회합니다."""
     try:
@@ -324,43 +358,10 @@ async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> O
         async def fetch_single_user(user_data):
             """개별 유저의 통계를 가져옵니다. 실패한 유저는 기본값으로 둔다."""
             nickname = user_data.get('nickname', '')
-            user_id = None
-            stats = None
-
             async with fetch_limit:
-                if nickname:
-                    try:
-                        user_id = await client.get_user_nickname(nickname)
-                    except Exception:
-                        user_id = None
-
-                if user_id:
-                    try:
-                        stats = await fetch_user_stats_solo(client, user_id, season_id)
-                    except Exception:
-                        stats = None
-
-            games = wins = top_character = 0
-            avg_rank = 0.0
-
-            if stats:
-                chars = stats.get('characterStats') or []
-                if chars:
-                    top_character = max(chars, key=lambda c: c.get('totalGames', 0)).get('characterCode', 0)
-                games = int(stats.get('totalGames', 0))
-                wins = int(stats.get('totalWins', 0))
-                avg_rank = float(stats.get('averageRank', 0.0))
-
-            return RankUser(
-                rank=user_data.get('rank', 0),
-                nickname=nickname,
-                mmr=user_data.get('mmr', 0),
-                games=games,
-                wins=wins,
-                avg_rank=avg_rank,
-                top_character=top_character,
-                change=rank_change(before, nickname, user_data.get('rank', 0)),
-            )
+                stats = await player_stats(client, season_id, nickname) if nickname else {}
+            rank = user_data.get('rank', 0)
+            return RankUser(rank=rank, nickname=nickname, mmr=user_data.get('mmr', 0), change=rank_change(before, nickname, rank), **stats)
 
         users = await asyncio.gather(*[fetch_single_user(ud) for ud in page_data])
         return list(users)
@@ -381,6 +382,7 @@ class Ranking(commands.Cog):
         self.client = client
 
     @app_commands.command(name="랭킹", description="아시아1 상위 1,000명 순위")
+    @app_commands.checks.cooldown(3, 10)
     @handle_errors(user_message="랭킹 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def ranking_command(self, interaction: discord.Interaction):
         """랭킹을 보여줍니다."""
