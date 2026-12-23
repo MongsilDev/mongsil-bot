@@ -20,7 +20,7 @@ logger = get_logger('플탐')
 
 KST = ZoneInfo('Asia/Seoul')
 
-# 조회 한 번에 bser를 최대 30쪽 부름. 명령과 /랭크의 플탐 버튼에 같은 간격
+# 조회 한 번에 bser를 최대 30쪽 부름. 명령, /랭크의 플탐 버튼, 닉네임 등록 뒤 조회에 같은 간격
 LOOKUPS = (2, 30)
 _button_lookups = commands.CooldownMapping.from_cooldown(*LOOKUPS, lambda interaction: interaction.user.id)
 
@@ -369,9 +369,15 @@ class Playtime(commands.Cog):
     async def playtime(self, interaction: discord.Interaction,
                        닉네임: Optional[str] = None):
         """플레이어의 최근 7일 플레이 타임을 조회합니다."""
-        target = await account.resolve(self.client, interaction, 닉네임, self.show)
+        target = await account.resolve(self.client, interaction, 닉네임, self.show_registered)
         if target:
             await self.show(interaction, *target)
+
+    @handle_errors(replace=False)
+    async def show_registered(self, interaction: discord.Interaction, *target):
+        """등록 창은 여러 개를 띄워 둘 수 있어 명령의 간격이 적용되지 않음"""
+        check_button_lookup(interaction)
+        await self.show(interaction, *target)
 
     @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show(self, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int]):

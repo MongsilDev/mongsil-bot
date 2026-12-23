@@ -204,6 +204,18 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             press(5)
         press(6)
 
+    async def test_registered_lookup_shares_button_interval(self):
+        playtime._button_lookups._cache.clear()
+        show = mock.AsyncMock()
+        me = SimpleNamespace(show=show)
+        it = SimpleNamespace(user=SimpleNamespace(id=5), client=SimpleNamespace())
+        run = playtime.Playtime.show_registered.__wrapped__
+        await run(me, it, 1, '닉')
+        await run(me, it, 1, '닉')
+        with self.assertRaises(ValidationError):
+            await run(me, it, 1, '닉')
+        self.assertEqual(show.await_count, 2)
+
 
 class GuildRankingTest(unittest.IsolatedAsyncioTestCase):
     async def rows(self, broken):
