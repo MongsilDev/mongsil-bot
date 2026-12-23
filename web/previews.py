@@ -71,7 +71,7 @@ async def _build(client) -> bool:
         data = labs_cut.cut(season_id)
         if not data:
             return None
-        view = create_rating_layout(data, season_name, season_id, top=top)
+        view = await create_rating_layout(data, season_name, season_id, top=top)
         # 점수판도 /이터컷 카드와 같은 휴면 반영 컷
         for key, t in zip(('eternity', 'demigod'), tier_cuts(data)):
             live[key], live[f'{key}_est'] = t[5], bool(t[4] and t[4][2])
@@ -89,7 +89,7 @@ async def _build(client) -> bool:
         info = await get_season_info()
         if info:
             live['season_name'], live['season_start'], live['season_end'] = info.name, info.start_date, info.end_date
-        return info and {'input': '', 'html': render_view(create_season_layout(info, await fetch_patch_notes()))}
+        return info and {'input': '', 'html': render_view(await create_season_layout(info, await fetch_patch_notes()))}
 
     async def concurrent():
         count = await get_current_player_count()

@@ -42,7 +42,7 @@ class AnimalView(CooldownLayoutView):
         if breeds:
             children.append(ui.TextDisplay(f"-# {', '.join(breeds)}"))
         self.add_item(ui.Container(*children, accent_colour=visual.colour('animal')))
-        button = ui.Button(style=discord.ButtonStyle.secondary, label="다른 사진", emoji="🔄")
+        button = ui.Button(style=discord.ButtonStyle.secondary, label="다른 사진")
         button.callback = self.next_photo
         self.add_item(ui.ActionRow(button))
 

@@ -54,7 +54,7 @@ def format_user_text(u: RankUser, highlight: bool = False) -> str:
     detail = []
     # games 0은 통계 조회 실패
     if u.games > 0:
-        detail += [f"{u.games}게임", f"승률 {u.wins / u.games * 100:.0f}%", f"평균 {u.avg_rank:.1f}위"]
+        detail += [f"{u.games}게임", f"승률 {u.wins / u.games * 100:.0f}%", f"평균 순위 {u.avg_rank:.1f}위"]
     if detail:
         line += "\n-# " + " | ".join(detail)
     if highlight:
@@ -163,8 +163,8 @@ class PaginationView(CooldownLayoutView):
             ui.Button(label="◀", style=discord.ButtonStyle.secondary, custom_id="prev", disabled=(self.current_page == 1)),
             ui.Button(label=f"{self.current_page}/{self.total_pages}", style=discord.ButtonStyle.secondary, disabled=True, custom_id="indicator"),
             ui.Button(label="▶", style=discord.ButtonStyle.secondary, custom_id="next", disabled=(self.current_page == self.total_pages)),
-            ui.Button(label="내 순위", style=discord.ButtonStyle.primary, custom_id="find", emoji="🔍"),
-            ui.Button(label="이 서버", style=discord.ButtonStyle.secondary, custom_id="guild"),
+            ui.Button(label="내 순위", style=discord.ButtonStyle.primary, custom_id="find"),
+            ui.Button(label="이 서버 순위", style=discord.ButtonStyle.secondary, custom_id="guild"),
         ))
 
     def build_guild_layout(self):

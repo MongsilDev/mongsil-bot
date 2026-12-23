@@ -373,15 +373,20 @@ def hours_card(rows: Sequence[Tuple[str, Sequence[float], str]]) -> bytes:
     return card.bytes('WEBP')
 
 
-def week_chart(points: Sequence[Tuple[datetime, float]], peak: Tuple[datetime, int]) -> bytes:
+def _curve(card: Card, points: Sequence[Tuple[float, float]], colour, width: float = 4) -> None:
+    card.shape(colour, lambda d, at: d.line([at(x, y) for x, y in points], fill=255, width=round(width * SCALE * 3), joint='curve'))
+
+
+def week_chart(points: Sequence[Tuple[datetime, float]]) -> bytes:
     """7일 동시 접속자 선 그래프. 마지막 점이 지금"""
     base = rgb(COLOURS['concurrent'])
-    tint, dim = mix(base, (255, 255, 255), .38), mix(PANEL, INK, .72)
-    height, top, bottom, left, right = 300, 66, 250, 16, W - 24
+    tint, dim, line = mix(base, (255, 255, 255), .38), mix(PANEL, INK, .72), mix(PANEL, INK, .16)
+    height, top, bottom, left, right = 350, 28, 250, 116, W - 24
     card = Card(height, PANEL)
     start, now = points[0][0], points[-1][0]
     span = (now - start).total_seconds()
-    high = max(peak[1], max(v for _, v in points))
+    ticks = visual._ticks(0, max(v for _, v in points), 3)
+    high = max(v for _, v in points)
 
     def at_x(t: datetime) -> float:
         return left + (t - start).total_seconds() / span * (right - left)
@@ -392,20 +397,149 @@ def week_chart(points: Sequence[Tuple[datetime, float]], peak: Tuple[datetime, i
     curve = visual._smooth([(at_x(t), at_y(v)) for t, v in points])
     card.shape(mix(PANEL, base, .38), lambda d, at: d.polygon(
         [at(x, y) for x, y in [(left, bottom), *curve, (right, bottom)]], fill=255))
+    for v in ticks:
+        if v <= high:
+            card.rect(left, at_y(v), right, at_y(v) + 2, line)
+            card.text(left - 14, at_y(v) + 10, f'{v:,.0f}', 28, dim, 'Medium', 'r')
     day = start.astimezone(KST).replace(hour=0, minute=0, second=0, microsecond=0)
     while day <= now:
         after = day + timedelta(days=1)
         x0, x1 = at_x(max(day, start)), at_x(min(after, now))
         if day > start:
-            card.rect(x0, top, x0 + 2, bottom, mix(PANEL, INK, .16))
-        if x1 - x0 >= 56:
-            card.text((x0 + x1) / 2, height - 16, '오늘' if after > now else WEEKDAYS[day.weekday()], 28, dim, 'Medium', 'm')
+            card.rect(x0, top, x0 + 2, bottom, line)
+        if x1 - x0 >= 76:
+            card.text((x0 + x1) / 2, bottom + 40, '오늘' if after > now else WEEKDAYS[day.weekday()], 28, dim, 'Medium', 'm')
+            card.text((x0 + x1) / 2, bottom + 76, f'{day.month}/{day.day}', 28, dim, 'Medium', 'm')
+        elif after > now:
+            card.text(right, bottom + 40, '오늘', 28, dim, 'Medium', 'r')
         day = after
-    card.shape(tint, lambda d, at: d.line([at(x, y) for x, y in curve], fill=255, width=round(4 * SCALE * 3), joint='curve'))
+    _curve(card, curve, tint)
     x, y = curve[-1]
     card.dot(x, y, 13, PANEL)
     card.dot(x, y, 9, INK)
-    label = f'최고 {peak[1]:,}명'
-    half = card.width(label, 30) / 2
-    card.text(min(max(at_x(peak[0]), left + half), right - half), at_y(peak[1]) - 16, label, 30, align='m')
+    return card.bytes()
+
+
+def season_chart(start: datetime, end: datetime, now: datetime, patches: Sequence[Tuple[datetime, str]],
+                 guesses: Sequence[Tuple[datetime, str]]) -> bytes:
+    """시즌 기간 막대와 패치 적용일. guesses는 공지 전이라 흐리게 표시"""
+    base, dim, faint = rgb(COLOURS['season']), mix(PANEL, INK, .72), mix(PANEL, INK, .5)
+    top, bottom, left, right = 72, 108, PAD, W - PAD
+    card = Card(168, PANEL)
+
+    def at_x(t: datetime) -> float:
+        return left + min(max((t - start) / (end - start), 0), 1) * (right - left)
+
+    today = at_x(now)
+    card.rounded(left, top, right, bottom, 18, mix(PANEL, INK, .16))
+    if today - left >= 36:
+        card.rounded(left, top, today, bottom, 18, base)
+    edge = left - 12.0
+    for (when, label), known in [(p, True) for p in patches] + [(g, False) for g in guesses]:
+        x, half = at_x(when), card.width(label, 28) / 2
+        middle = max(x, edge + 12 + half)
+        if middle + half > right:
+            break
+        colour = INK if known else faint
+        card.rect(x - 1.5, top - 14, x + 1.5, top - 2, colour)
+        card.text(middle, top - 22, label, 28, colour, 'Bold' if known else 'Medium', 'm')
+        edge = middle + half
+    if start <= now < end:
+        card.dot(today, (top + bottom) / 2, 22, PANEL)
+        card.dot(today, (top + bottom) / 2, 17, INK)
+    y, first, last = bottom + 42, f'{start.month}/{start.day}', f'{end.month}/{end.day}'
+    card.text(left, y, first, 28, dim, 'Medium')
+    card.text(right, y, last, 28, dim, 'Medium', 'r')
+    if start <= now < end:
+        half = card.width('오늘', 28) / 2
+        lo, hi = left + card.width(first, 28, 'Medium') + 16 + half, right - card.width(last, 28, 'Medium') - 16 - half
+        card.text(min(max(today, lo), hi), y, '오늘', 28, align='m')
+    return card.bytes()
+
+
+Outlook = Tuple[str, int, Sequence[Tuple[datetime, float]], Sequence[Tuple[datetime, float, float, float]]]
+
+
+def cut_chart(rows: Sequence[Outlook], now: datetime) -> bytes:
+    """이터컷 기록과 시즌 종료까지의 예상. rows는 이름, 색, 지금으로 끝나는 기록, 날마다 시각, 가운데, 낮은 값, 높은 값"""
+    dim = mix(PANEL, INK, .72)
+    height, top, bottom, left, right = 440, 96, 376, 108, W - 24
+    card = Card(height, PANEL)
+    first = min(past[0][0] for _, _, past, _ in rows)
+    end = max(future[-1][0] for *_, future in rows)
+    values = [v for _, _, past, _ in rows for _, v in past] + [v for *_, future in rows for f in future for v in f[2:]]
+    pad = (max(values) - min(values)) * .1
+    ticks = visual._ticks(min(values) - pad, max(values) + pad, 4)
+    low, high = ticks[0], ticks[-1]
+
+    def at(t: datetime, v: float) -> Tuple[float, float]:
+        return left + (t - first) / (end - first) * (right - left), bottom - (v - low) / (high - low) * (bottom - top)
+
+    for v in ticks:
+        y = at(now, v)[1]
+        card.rect(left, y, right, y + 2, mix(PANEL, INK, .16))
+        card.text(left - 14, y + 10, f'{v:,.0f}', 28, dim, 'Medium', 'r')
+    x_now = at(now, low)[0]
+    card.rect(x_now - 1, top, x_now + 1, bottom, mix(PANEL, INK, .45))
+    for _, colour, past, future in rows:
+        band = [at(*past[-1])] + [at(t, hi) for t, _, _, hi in future] + [at(t, lo) for t, _, lo, _ in reversed(future)]
+        card.shape(mix(PANEL, rgb(colour), .3), lambda d, to: d.polygon([to(x, y) for x, y in band], fill=255))
+    x = float(left)
+    for name, colour, past, future in rows:
+        ink = mix(rgb(colour), (255, 255, 255), .2)
+        done, ahead = [at(t, v) for t, v in past], [at(*past[-1])] + [at(t, v) for t, v, _, _ in future]
+        if len(done) > 1:
+            _curve(card, done, ink, 5)
+        for a, b in list(zip(ahead, ahead[1:]))[::2]:
+            _curve(card, [a, b], ink, 4)
+        for px_, py_ in (done[-1], ahead[-1]):
+            card.dot(px_, py_, 11, PANEL)
+            card.dot(px_, py_, 8, ink)
+        card.dot(x + 10, 46, 10, ink)
+        x += 30 + card.text(x + 30, 56, name, 28) + 32
+    half = card.width('오늘', 28) / 2
+    start_text, end_text = f'{first.astimezone(KST):%-m/%-d}', f'{end.astimezone(KST):%-m/%-d} 종료'
+    x_now = min(max(x_now, left + half), right - card.width(end_text, 28, 'Medium') - 16 - half)
+    card.text(x_now, bottom + 42, '오늘', 28, align='m')
+    if x_now - half - 16 > left + card.width(start_text, 28, 'Medium'):
+        card.text(left, bottom + 42, start_text, 28, dim, 'Medium')
+    card.text(right, bottom + 42, end_text, 28, dim, 'Medium', 'r')
+    return card.bytes()
+
+
+def spread_chart(values: Sequence[int], cuts: Sequence[Tuple[int, str, int]]) -> bytes:
+    """RP 분포 막대. cuts는 컷 RP, 이름, 색. 상위 20명의 긴 꼬리는 마지막 막대에 합침"""
+    dim, step = mix(PANEL, INK, .72), 50
+    height, top, bottom, left, right = 346, 118, 286, 24, W - 24
+    card = Card(height, PANEL)
+    low = min(values) // step * step
+    cap = sorted(values, reverse=True)[min(19, len(values) - 1)]
+    high = low + ((cap - low) // step + 1) * step
+    ordered = sorted(cuts, reverse=True)
+    bins = [0] * ((high - low) // step)
+    for v in values:
+        bins[min((v - low) // step, len(bins) - 1)] += 1
+    slot, peak = (right - left) / len(bins), max(bins)
+    for i, count in enumerate(bins):
+        # 컷이 막대 가운데에 걸리면 막대 색은 구간 중앙값 기준
+        colour = next((rgb(c) for rp, _, c in ordered if low + (i + .5) * step >= rp), mix(PANEL, INK, .3))
+        if count:
+            card.rect(left + i * slot + 1, bottom - max(count / peak * (bottom - top), 3), left + (i + 1) * slot - 1, bottom, colour)
+    tallest = bins.index(peak)
+    label = f'{peak}명'
+    card.text(max(left + (tallest + .5) * slot, left + card.width(label, 28) / 2), top - 10, label, 28, align='m')
+    x = float(left)
+    for name, colour in [(f'{name} {rp:,}~', rgb(c)) for rp, name, c in ordered]:
+        card.dot(x + 10, 46, 10, colour)
+        x += 30 + card.text(x + 30, 56, name, 28) + 32
+    ends = [(left, f'{low:,}', 'l'), (right, f'{high - step:,} 이상' if max(values) >= high else f'{high:,}', 'r')]
+    edge = left + card.width(ends[0][1], 28, 'Medium') + 20
+    for x, text, align in ends:
+        card.text(x, bottom + 42, text, 28, dim, 'Medium', align)
+    limit = right - card.width(ends[1][1], 28, 'Medium') - 20
+    for v in visual._ticks(low, high, 4):
+        middle, half = left + (v - low) / (high - low) * (right - left), card.width(f'{v:,.0f}', 28, 'Medium') / 2
+        if middle - half >= edge and middle + half <= limit:
+            card.text(middle, bottom + 42, f'{v:,.0f}', 28, dim, 'Medium', 'm')
+            edge = middle + half + 20
     return card.bytes()

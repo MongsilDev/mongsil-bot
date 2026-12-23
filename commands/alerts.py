@@ -15,7 +15,6 @@ from discord.ext import commands, tasks
 from client import ERClient
 from utils import guild_settings, visual
 from utils.api_client import api_client
-from utils.emojis import EMOJIS
 from utils.logging_config import get_logger
 
 logger = get_logger('알림')
@@ -55,13 +54,13 @@ def _recent(article: dict) -> bool:
     return time.time() - created.timestamp() < RECENT
 
 
-def news_layout(article: dict, name: str, emoji: str) -> ui.LayoutView:
+def news_layout(article: dict, name: str) -> ui.LayoutView:
     view = ui.LayoutView(timeout=None)
     children = [ui.TextDisplay(f"### {_title(article)}")]
     if article.get('thumbnail_url'):
         children.append(ui.MediaGallery(discord.MediaGalleryItem(article['thumbnail_url'])))
     view.add_item(ui.Container(*children, accent_colour=visual.colour('season')))
-    view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label=name, emoji=emoji,
+    view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label=name,
                                          url=article.get('url') or ARTICLE.format(article['id']))))
     return view
 
@@ -197,9 +196,8 @@ class Alerts(commands.Cog):
                 item['guilds'] = left if done else left + [guild_id]
                 return guild_settings.set_state('news_queue', queue)
 
-            emoji = EMOJIS['patch_note'] if key == 'alert_patch' else EMOJIS['web']
             try:
-                remaining = await self.deliver(key, lambda: news_layout(item['article'], name, emoji), set(item['guilds']), mark)
+                remaining = await self.deliver(key, lambda: news_layout(item['article'], name), set(item['guilds']), mark)
             except Exception as e:
                 logger.error(f"{name} 알림 전송 중단: {item['article']['id']} {type(e).__name__}: {e}")
                 remaining = len(item['guilds'])
@@ -226,7 +224,7 @@ class Alerts(commands.Cog):
             logger.error(f"매일 이터컷: 시즌 {season_id} 컷 정보가 50분째 없어 이번 시각에 보내지 못함")
         if not data or (data.get('updatedAt', 0) < now - now % 3600 and now % 3600 < 600):
             return None
-        return create_rating_layout(data, season_name, season_id, top=labs_cut.top(season_id))
+        return await create_rating_layout(data, season_name, season_id)
 
     @tasks.loop(minutes=1)
     async def daily_cut(self):

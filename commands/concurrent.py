@@ -16,7 +16,6 @@ from utils.config import config
 from utils.layouts import create_error_layout, mark_shown
 from utils.errors import APIError, handle_errors
 from utils.logging_config import get_logger
-from utils.emojis import EMOJIS
 from utils import cards, visual
 
 logger = get_logger('동접')
@@ -208,9 +207,12 @@ async def create_concurrent_layout(current_count: int) -> ui.LayoutView:
     points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + [(now, current_count)]
     chart = None
     if len(points) >= 2:
-        peak = max([p for p in concurrent_data.data if p[0] >= points[0][0]] + [(now, current_count)], key=lambda p: p[1])
+        counts = [p for p in concurrent_data.data if p[0] >= points[0][0] and p[1] > 0] + [(now, current_count)]
+        ends = [(name, pick(counts, key=lambda p: p[1])) for name, pick in (('최고', max), ('최저', min))]
+        children.append(ui.TextDisplay("-# 최근 7일 " + " | ".join(
+            f"{name} **{count:,}**명 {at.astimezone(visual.KST):%-m/%-d}" for name, (at, count) in ends)))
         span = (now - points[0][0]).total_seconds() / 3600
-        chart = (await cards.render(cards.week_chart, points, peak)
+        chart = (await cards.render(cards.week_chart, points)
                  or visual.line_chart(points, visual.COLOURS['concurrent'], hours=span))
     if chart:
         url = visual.attach(view, 'concurrent.png', chart)
@@ -256,7 +258,7 @@ class Concurrent(commands.Cog):
         if not config.steam_api_key:
             layout = create_error_layout("지금은 동시 접속자 수를 조회할 수 없습니다.\n지원 서버에 알려주세요.")
             layout.add_item(ui.ActionRow(ui.Button(
-                style=discord.ButtonStyle.link, label="지원 서버", url=config.support_server, emoji=EMOJIS['support'],
+                style=discord.ButtonStyle.link, label="지원 서버", url=config.support_server,
             )))
             # 공개 defer 뒤 첫 followup이라 ephemeral은 적용되지 않는다
             await interaction.followup.send(view=layout)

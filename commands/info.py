@@ -15,7 +15,7 @@ from client import ERClient
 from utils.config import config
 from utils.errors import handle_errors
 from utils.layouts import mark_shown
-from utils.emojis import EMOJIS, PING_EMOJIS
+from utils.emojis import PING_EMOJIS
 from utils import guild_settings, usage_db, visual
 
 KST = ZoneInfo('Asia/Seoul')
@@ -116,7 +116,7 @@ def create_bot_info_layout(client: ERClient, guild: Optional[discord.Guild] = No
     joins, leaves = guild_changes()
     servers = f"서버 **{len(client.guilds):,}**개"
     if joins or leaves:
-        servers += f" `30일 +{joins} -{leaves}`"
+        servers += f" | 최근 30일 추가 **{joins}**, 제거 **{leaves}**"
     accounts_total = registered_count()
     if accounts_total:
         servers += f" | 닉네임 등록 **{accounts_total:,}**명"
@@ -125,7 +125,7 @@ def create_bot_info_layout(client: ERClient, guild: Optional[discord.Guild] = No
     top = ui.Section(header, accessory=ui.Thumbnail(media=user.display_avatar.url)) if user else header
     lines = [
         servers,
-        f"업타임 **{format_uptime(client)}** | {ping_emoji} 핑 **{ping_ms:.0f}**ms",
+        f"가동 시간 **{format_uptime(client)}** | {ping_emoji} 핑 **{ping_ms:.0f}**ms",
     ]
     runs, favourite = today_usage()
     if runs:
@@ -144,25 +144,21 @@ def create_bot_info_layout(client: ERClient, guild: Optional[discord.Guild] = No
             style=discord.ButtonStyle.link,
             label="지원 서버",
             url=config.support_server,
-            emoji=EMOJIS['support'],
         ),
         ui.Button(
             style=discord.ButtonStyle.link,
             label="서버에 추가",
             url=config.bot_invite,
-            emoji=EMOJIS['invite'],
         ),
         ui.Button(
             style=discord.ButtonStyle.link,
             label="대시보드",
             url=config.dashboard_url,
-            emoji=EMOJIS['web'],
         ),
         ui.Button(
             style=discord.ButtonStyle.link,
             label="Labs",
             url=config.labs_url,
-            emoji=EMOJIS['labs'],
         ),
     ))
     return view

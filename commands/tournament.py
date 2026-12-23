@@ -116,7 +116,7 @@ RELAY_STATUSES = ('added', 'duplicate', 'ended', 'invalid', 'unlinked')
 def no_group(group: Optional[str]) -> str:
     if group and len(group) > 1:
         return "이 대회에 없는 주소입니다.\n대회 코드와 조를 넣어 다시 입력해주세요."
-    return f"이 대회에는 {group}조가 없습니다.\n조를 다시 골라주세요."
+    return f"이 대회에는 {group}조가 없습니다.\n조를 다시 선택해주세요."
 
 
 def parse_target(text: str) -> Optional[Tuple[str, Optional[str]]]:

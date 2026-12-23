@@ -10,7 +10,6 @@ from discord.ext import commands
 
 from client import ERClient
 from utils import accounts, app_emojis, visual
-from utils.emojis import EMOJIS
 from utils.config import config
 from utils.errors import APIError, InvalidUidError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, sent_message
@@ -54,12 +53,12 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
     lines = [f"{tier} **{mmr:,}** RP" + (f" | {place}" if place else "")]
     detail = [season_name, f"{games:,}게임"]
     if games:
-        detail += [f"승률 {wins / games * 100:.0f}%", f"평균 {float(stats.get('averageRank', 0.0)):.1f}위"]
+        detail += [f"승률 {wins / games * 100:.0f}%", f"평균 순위 {float(stats.get('averageRank', 0.0)):.1f}위"]
     lines.append("-# " + " | ".join(detail))
     most = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
     faces = [app_emojis.character(c.get('characterCode', 0)) or get_character_name(c.get('characterCode', 0)) for c in most]
     if faces:
-        lines.append("모스트 " + " ".join(faces))
+        lines.append("많이 한 실험체 " + " ".join(faces))
     return "\n".join(lines), TierSystem.get_tier_icon(tier)
 
 
@@ -70,7 +69,8 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
         register.callback = lambda i: i.response.send_modal(RegisterModal(client))
         view.add_item(ui.Container(
-            ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다."),
+            ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다.\n"
+                           "-# 등록하면 /랭크와 /플탐에 닉네임을 생략할 수 있습니다.\n-# /랭킹의 이 서버 순위에도 표시됩니다."),
             ui.ActionRow(register),
             accent_colour=visual.colour('info'),
         ))
@@ -111,7 +111,7 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         await interaction.response.edit_message(view=ask)
 
     remove.callback = confirm
-    dakgg = ui.Button(style=discord.ButtonStyle.link, label="DAK.GG", emoji=EMOJIS['chart'],
+    dakgg = ui.Button(style=discord.ButtonStyle.link, label="DAK.GG",
                       url=f"https://dak.gg/er/players/{quote(nickname)}")
     view.add_item(ui.Container(
         top,
@@ -128,7 +128,7 @@ def prompt_view(client: ERClient, after: AfterRegister) -> ui.LayoutView:
     register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
     register.callback = lambda i: i.response.send_modal(RegisterModal(client, after))
     view.add_item(ui.Container(
-        ui.TextDisplay("닉네임을 입력하거나 내 닉네임을 등록해주세요."),
+        ui.TextDisplay("명령어에 닉네임을 함께 입력해주세요.\n내 닉네임을 등록하면 다음부터 생략할 수 있습니다."),
         ui.ActionRow(register),
         accent_colour=visual.colour('info'),
     ))

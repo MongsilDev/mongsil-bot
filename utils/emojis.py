@@ -4,16 +4,6 @@
 전체 봇에서 사용하는 이모지를 중앙에서 관리합니다.
 """
 
-# 공통 이모지
-EMOJIS = {
-    'chart': '📊',
-    'support': '💬',
-    'invite': '🚀',
-    'web': '🌐',
-    'labs': '🛠️',
-    'patch_note': '📝',
-}
-
 # 핑 상태 이모지 (동적)
 PING_EMOJIS = {
     'good': '🟢',      # < 250ms

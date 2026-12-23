@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 import unittest
@@ -8,7 +9,7 @@ from unittest import mock
 import helpers  # noqa: F401
 
 from commands import rating
-from utils import labs_cut, rank_history
+from utils import labs_cut, rank_history, visual
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/cut.json').read_text())
 
@@ -73,7 +74,7 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
 
     def test_card_marks_stale_data(self):
         self.write(FIXTURE, updatedAt=round(time.time()) - 4 * 3600)
-        view = rating.create_rating_layout(labs_cut.cut(41), '정규 시즌 12', 41)
+        view = asyncio.run(rating.create_rating_layout(labs_cut.cut(41), '정규 시즌 12', 41))
         text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
         self.assertIn(':00 기준', text)
         self.assertIn('늦어지고', text)
@@ -84,8 +85,21 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(labs_cut.top(43))
 
 
+    def test_spread_and_forecast_in_card(self):
+        now = round(time.time())
+        data = json.loads(json.dumps(FIXTURE))
+        data['season'] = {**data['season'], 'end': now + 9 * 86400}
+        data['tiers']['eternity'].update(cut=8600, dropped=3, estimated=False,
+                                         forecast=[[now + i * 86400, 8600.0 + i, 8590.0, 8700.0, 8580.0] for i in range(1, 10)])
+        ranked = [{'nickname': f'p{i}', 'rank': i + 1, 'mmr': 11000 - i * 3} for i in range(1000)]
+        view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
+        text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
+        self.assertIn('시즌 종료 예상 **8,610** RP (8,590~8,700)', text)
+        self.assertIn('1위 **11,000** | 100위 **10,703** | 500위 **9,503**', text)
+        self.assertEqual(sorted(visual.attached(view)), ['cut_outlook.png', 'cut_spread.png'])
+
     def card_text(self):
-        view = rating.create_rating_layout(labs_cut.cut(41), '정규 시즌 12', 41)
+        view = asyncio.run(rating.create_rating_layout(labs_cut.cut(41), '정규 시즌 12', 41))
         return '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
 
     def write_race(self, **extra):

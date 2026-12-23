@@ -11,7 +11,7 @@ import discord
 import helpers  # noqa: F401
 from PIL import Image
 
-from commands import concurrent, playtime, rank
+from commands import concurrent, playtime, rank, season
 from utils import cards, visual
 from web.discord_render import render_view
 
@@ -128,15 +128,32 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(concurrent, 'concurrent_data', data), \
              mock.patch.object(cards, 'week_chart', side_effect=cards.week_chart) as drawn:
             view = await concurrent.create_concurrent_layout(6000)
-            self.assertEqual(drawn.call_args.args[1][1], 6000)
+            self.assertEqual(drawn.call_args.args[0][-1][1], 6000)
             drawn.side_effect = broken
             fallback = await concurrent.create_concurrent_layout(6000)
             data.data = []
             alone = await concurrent.create_concurrent_layout(6000)
         self.assertIn('# 6,000명', text(view))
-        self.assertEqual(Image.open(io.BytesIO(visual.attached(view)['concurrent.png'])).size, (1080, 450))
+        self.assertIn('최고 **6,000**명', text(view))
+        self.assertIn('최저 **5,001**명', text(view))
+        self.assertEqual(sizes(view), {'concurrent.png': (1080, 525)})
         self.assertEqual(Image.open(io.BytesIO(visual.attached(fallback)['concurrent.png'])).size, (720, 260))
         self.assertEqual(visual.attached(alone), {})
+
+    async def test_season_dates_are_text(self):
+        now = datetime.now(season.KST).replace(hour=12, minute=0, second=0, microsecond=0)
+        note = lambda version, days: season.PatchNote(version, now + timedelta(days=days), 'https://example.com')
+        card = lambda start, end, notes: season.create_season_layout(
+            season.SeasonInfo(43, now + timedelta(days=start), now + timedelta(days=end), '정규 시즌 13'), notes)
+        view = await card(-30, 40, [note('13.1', -30), note('13.2', -10)])
+        coming = now + timedelta(days=4)
+        self.assertIn('종료까지 **40**일 | 31일째', text(view))
+        self.assertIn(f'다음 패치 13.3 {coming.month}월 {coming.day}일 오후 12시 예상', text(view))
+        self.assertEqual(sizes(view), {'season.png': (1080, 252)})
+        self.assertIn('시작까지 **5**일', text(await card(5, 90, [])))
+        self.assertIn('시즌 종료', text(await card(-90, -1, [])))
+        with mock.patch.object(cards, 'season_chart', broken):
+            self.assertEqual(sizes(await card(-30, 40, [])), {})
 
     async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())

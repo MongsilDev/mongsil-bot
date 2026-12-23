@@ -13,7 +13,6 @@ from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, s
 from utils.errors import handle_errors
 from utils.logging_config import get_logger
 from utils.emoji_zoom import schedule_webhook_removal
-from utils.emojis import EMOJIS
 from commands.alerts import channel_ok, hour_label
 from commands.members import WELCOME_DEFAULT, WELCOME_MAX
 from utils import guild_settings, join_roles, usage_db, visual
@@ -87,7 +86,7 @@ class SettingsView(CooldownLayoutView):
         members = "\n".join(f"**{name}** {f'<#{c}>' if (c := guild_settings.get(gid, key)) else '꺼짐'}"
                              for key, name in ((k, guild_settings.CHANNEL_NAMES[k]) for k in guild_settings.MEMBER_KEYS))
         container.add_item(ui.Section(ui.TextDisplay(members), accessory=ui.Button(
-            style=discord.ButtonStyle.secondary, label="변경", custom_id="members")))
+            style=discord.ButtonStyle.secondary, label="입퇴장 설정", custom_id="members")))
 
         usage = guild_usage(gid)
         if usage:
@@ -97,8 +96,8 @@ class SettingsView(CooldownLayoutView):
             container.add_item(ui.TextDisplay(f"최근 30일 명령어 **{total:,}**회\n-# {top}"))
         self.add_item(container)
         self.add_item(ui.ActionRow(
-            ui.Button(style=discord.ButtonStyle.secondary, label="세부 설정", custom_id="details"),
-            ui.Button(style=discord.ButtonStyle.link, label="대시보드", emoji=EMOJIS['web'],
+            ui.Button(style=discord.ButtonStyle.secondary, label="명령어 채널, 초대 링크, 이터컷 시각", custom_id="details"),
+            ui.Button(style=discord.ButtonStyle.link, label="대시보드",
                       url=f"{config.dashboard_url}/servers/{gid}")))
 
     async def refuse(self, interaction: Interaction, text: str):
@@ -191,7 +190,7 @@ SCOPE_TYPES = [discord.ChannelType.text, discord.ChannelType.voice, discord.Chan
 
 class DetailsModal(ui.Modal):
     def __init__(self, view: SettingsView, guild: discord.Guild):
-        super().__init__(title="세부 설정", timeout=config.view_timeout_interactive)
+        super().__init__(title="명령어 채널, 초대 링크, 이터컷 시각", timeout=config.view_timeout_interactive)
         self.view = view
         gid = view.guild_id
         stored = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'only' else []
@@ -294,7 +293,7 @@ class MembersModal(ui.Modal):
                 continue
             target = guild.get_channel(channel.id)
             if not isinstance(target, discord.TextChannel):
-                await view.refuse(interaction, "일반 채널이나 공지 채널을 골라주세요.")
+                await view.refuse(interaction, "일반 채널이나 공지 채널을 선택해주세요.")
                 return
             missing = channel_ok(target, False)
             if missing:

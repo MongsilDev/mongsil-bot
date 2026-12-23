@@ -14,8 +14,7 @@ from utils.config import config
 from utils.layouts import create_error_layout, send_card
 from utils.errors import handle_errors
 from utils.logging_config import get_logger
-from utils.emojis import EMOJIS
-from utils import visual
+from utils import cards, visual
 
 logger = get_logger('시즌')
 
@@ -251,7 +250,11 @@ def expected_patches(known: Sequence[PatchNote], end: datetime) -> List[PatchNot
     return out
 
 
-def create_season_layout(season_info: Optional[SeasonInfo], patches: Sequence[PatchNote] = ()) -> ui.LayoutView:
+def _day(when: datetime) -> str:
+    return f"{when.month}월 {when.day}일 {'오전' if when.hour < 12 else '오후'} {when.hour % 12 or 12}시"
+
+
+async def create_season_layout(season_info: Optional[SeasonInfo], patches: Sequence[PatchNote] = ()) -> ui.LayoutView:
     """시즌 정보 LayoutView를 생성합니다."""
     if not season_info:
         return create_error_layout("현재 시즌 정보를 가져올 수 없습니다.\n잠시 후 다시 시도해주세요.")
@@ -264,19 +267,31 @@ def create_season_layout(season_info: Optional[SeasonInfo], patches: Sequence[Pa
     view = ui.LayoutView(timeout=None)
     in_season = [p for p in patches if start.date() <= p.applied.date() <= end.date()]
     guesses = expected_patches(in_season, end)
-    chart = visual.season_timeline(start, end, now, [(p.applied, p.version) for p in in_season],
-                                   visual.COLOURS['season'], [(p.applied, p.version) for p in guesses])
-    view.add_item(ui.Container(ui.TextDisplay(f"### {title}"),
-                               ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'season.png', chart))),
-                               accent_colour=visual.colour('season')))
-
     current = [p for p in patches if p.applied <= now]
     upcoming = [p for p in patches if p.applied > now]
     latest = (upcoming or current or [None])[0 if upcoming else -1]
+
+    left = (end.date() - now.date()).days
+    if now < start:
+        head = f"시작까지 **{(start.date() - now.date()).days}**일"
+    elif now >= end:
+        head = "시즌 종료"
+    else:
+        head = f"종료까지 **{left}**일" if left else "오늘 종료"
+        head += f" | {(now.date() - start.date()).days + 1}일째"
+    lines = [f"### {title}", head, f"-# {_day(start)} ~ {_day(end)}"]
+    if coming := next((p for p in [*in_season, *guesses] if p.applied > now), None):
+        lines.append(f"-# 다음 패치 {coming.version} {_day(coming.applied)}" + (" 예상" if coming in guesses else ""))
+    children = [ui.TextDisplay("\n".join(lines))]
+    chart = await cards.render(cards.season_chart, start, end, now, [(p.applied, p.version) for p in in_season],
+                               [(p.applied, p.version) for p in guesses])
+    if chart:
+        children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'season.png', chart))))
+    view.add_item(ui.Container(*children, accent_colour=visual.colour('season')))
     view.add_item(ui.ActionRow(
-        ui.Button(style=discord.ButtonStyle.link, label="공식 사이트", url="https://playeternalreturn.com/", emoji=EMOJIS['web']),
+        ui.Button(style=discord.ButtonStyle.link, label="공식 사이트", url="https://playeternalreturn.com/"),
         ui.Button(style=discord.ButtonStyle.link, label=f"{latest.version} 패치 노트" if latest else "패치 노트",
-                  url=latest.url if latest else PATCH_NOTES_URL, emoji=EMOJIS['patch_note']),
+                  url=latest.url if latest else PATCH_NOTES_URL),
     ))
     return view
 
@@ -298,7 +313,7 @@ class Season(commands.Cog):
         """
         async def build():
             season_info, patches = await asyncio.gather(get_season_info(), fetch_patch_notes())
-            return create_season_layout(season_info, patches)
+            return await create_season_layout(season_info, patches)
 
         await send_card(interaction, "시즌 조회 중", build)
 
