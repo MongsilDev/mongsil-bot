@@ -15,7 +15,7 @@ from commands import account
 from utils import accounts, cards, guild_settings, labs_tier, result_feeds, visual
 from utils.character_names import get_character_name
 from utils.config import config
-from utils.errors import APIError, DISCORD_ERRORS, NotFoundError, RateLimitError, UID_ERRORS, handle_errors
+from utils.errors import APIError, DISCORD_ERRORS, NotFoundError, RateLimitError, ServiceDownError, UID_ERRORS, handle_errors
 from utils.layouts import CooldownLayoutView, create_error_layout, mark_shown, sent_message
 from utils.logging_config import get_logger
 from utils.rank_helpers import fetch_user_rank, server_place
@@ -199,7 +199,7 @@ class Results(commands.Cog):
         except RateLimitError as e:
             self.resume = now + RATE_LIMIT_PAUSE
             logger.warning(f"결과 알림 10분 멈춤: {e}")
-        except APIError as e:
+        except (APIError, ServiceDownError) as e:
             self.errors += 1
             self.resume = now + min(RATE_LIMIT_PAUSE, 30 * 2 ** self.errors)
             logger.warning(f"결과 알림 조회 실패 {self.errors}회 연속: {e}")
@@ -226,8 +226,12 @@ class Results(commands.Cog):
         ready = []
         for guild_id, channel_id in {(f.guild_id, f.channel_id) for f in feeds}:
             guild = self.client.get_guild(guild_id)
+            if guild is None:
+                # 봇이 꺼진 동안 내보낸 서버는 on_guild_remove가 오지 않음
+                result_feeds.remove_guild(guild_id)
+                continue
             members = [f for f in feeds if f.channel_id == channel_id]
-            if guild and not guild.unavailable and (members := await self.present(guild, members)):
+            if not guild.unavailable and (members := await self.present(guild, members)):
                 # 여러 명이 같은 계정을 켜도 한 채널에는 한 번만 올림
                 ready.append([guild, channel_id, members, max(f.last_game for f in members)])
         for game in sorted(games, key=lambda g: g['gameId']):

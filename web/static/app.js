@@ -169,7 +169,8 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
     radio.addEventListener('change', () => {
       picker.hidden = plain(mode());
       refresh();
-      if (plain(mode()) || chosen().length) commit();
+      // 봇 권한이 없는 채널이 남아 있으면 저장이 거부되므로 켤 때는 채널을 확인한 뒤 저장
+      if (plain(mode()) || (saved.mode !== 'off' && chosen().length)) commit();
       else showState(scope, '');
     });
   }

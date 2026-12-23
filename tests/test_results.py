@@ -9,7 +9,7 @@ import helpers
 
 from commands import account, results
 from utils import accounts, cards, guild_settings, result_feeds
-from utils.errors import APIError, NotFoundError, RateLimitError
+from utils.errors import APIError, NotFoundError, RateLimitError, ServiceDownError
 from utils.usage_db import db
 
 GUILD, OTHER = 1, 2
@@ -111,6 +111,13 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         self.post.assert_not_awaited()
         self.assertIsNone(result_feeds.get(300, 7))
 
+    async def test_removed_guild_is_forgotten(self):
+        self.enable((GUILD, 7), (OTHER, 7))
+        del self.guilds[OTHER]
+        await self.poll(game(12))
+        self.assertEqual(self.post.await_count, 1)
+        self.assertEqual({f.guild_id for feeds in result_feeds.active().values() for f in feeds}, {GUILD})
+
     async def test_no_channel_makes_no_request(self):
         self.enable((GUILD, 7))
         guild_settings.put(GUILD, 'result_mode', 'off')
@@ -119,7 +126,7 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pause_after_errors(self):
         self.enable((GUILD, 7))
-        for error, wait in ((APIError('점검'), 60), (APIError('점검'), 120), (RateLimitError('한도'), 600)):
+        for error, wait in ((APIError('점검'), 60), (ServiceDownError('점검'), 120), (RateLimitError('한도'), 600)):
             self.reply, self.cog.resume = error, 0
             self.cog.due.clear()
             await self.cog.poll()
