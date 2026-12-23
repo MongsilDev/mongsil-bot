@@ -324,7 +324,7 @@ def secure_headers(request: web.Request, response) -> None:
         "style-src 'self' 'unsafe-inline'; "
         "script-src 'self' https://www.googletagmanager.com https://static.cloudflareinsights.com; "
         "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com "
-        "https://*.googletagmanager.com https://cloudflareinsights.com; "
+        "https://*.googletagmanager.com https://cloudflareinsights.com https://labs.mongsil.dev; "
         "frame-ancestors 'none'; form-action 'self'",
     )
 
