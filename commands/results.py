@@ -190,7 +190,7 @@ class Results(commands.Cog):
         try:
             watched = result_feeds.active()
             self.due = {uid: at for uid, at in self.due.items() if uid in watched or at > now}
-            self.lost &= watched.keys()
+            self.lost &= watched.keys() | self.due.keys()
             uid = min(watched, key=lambda u: self.due.get(u, 0.0), default=None)
             if uid is None or self.due.get(uid, 0.0) > now:
                 return

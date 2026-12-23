@@ -46,9 +46,10 @@ def get(channel_id: int, user_id: int) -> Optional[str]:
 
 
 def full(channel_id: int, user_id: int) -> bool:
-    """다른 채널에서 이미 한도까지 켠 유저"""
-    return db.execute("SELECT COUNT(*) FROM result_feeds WHERE user_id = ? AND channel_id != ?",
-                      (user_id, channel_id)).fetchone()[0] >= MAX_CHANNELS
+    """이 채널을 새로 켤 수 없는 유저"""
+    if get(channel_id, user_id):
+        return False
+    return db.execute("SELECT COUNT(*) FROM result_feeds WHERE user_id = ?", (user_id,)).fetchone()[0] >= MAX_CHANNELS
 
 
 def of_user(user_id: int) -> List[sqlite3.Row]:

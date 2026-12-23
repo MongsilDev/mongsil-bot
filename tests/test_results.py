@@ -137,6 +137,9 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(account, 'with_account', mock.AsyncMock(side_effect=NotFoundError('없음'))):
             await self.poll()
         self.assertIn('/계정에서 다시 등록', helpers.text_of(results.ResultView(GUILD, 300, 7, 'foo', 'u7' in self.cog.lost)))
+        result_feeds.remove(300, 7)
+        await self.cog.poll()
+        self.assertIn('u7', self.cog.lost)
 
     async def test_relink_moves_everyone(self):
         accounts.relink(7, 'new')
@@ -188,9 +191,11 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         interaction.response.edit_message.assert_not_awaited()
         self.assertIsNone(result_feeds.get(300, 7))
         result_feeds.remove(500, 7)
-        for label in ('켜기', '3위 이내일 때만'):
-            action, interaction = self.press(view, label)
-            await action
+        action, _ = self.press(view, '켜기')
+        await action
+        result_feeds.put(OTHER, 500, 7, 'all')
+        action, _ = self.press(view, '3위 이내일 때만')
+        await action
         self.assertEqual(result_feeds.get(300, 7), 'top3')
 
     async def test_off_and_on_keeps_next_check(self):
