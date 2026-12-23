@@ -14,7 +14,7 @@ from client import ERClient
 from commands import account
 from utils import accounts, cards, guild_settings, labs_tier, result_feeds, visual
 from utils.character_names import get_character_name
-from utils.config import config
+from utils.config import config, labs_link
 from utils.errors import APIError, DISCORD_ERRORS, NotFoundError, RateLimitError, ServiceDownError, UID_ERRORS, handle_errors
 from utils.layouts import CooldownLayoutView, create_error_layout, mark_shown, sent_message
 from utils.logging_config import get_logger
@@ -96,7 +96,7 @@ async def result_layout(nickname: str, game: Dict[str, Any], tier: str) -> ui.La
             f"### {discord.utils.escape_markdown(nickname)}\n**{place}위** {gain:+,} RP\n{played}\n-# {f'{tier} | ' if tier else ''}{after}"),
             accent_colour=visual.tier_colour(icon)))
     view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 전적",
-                                         url=f"{config.labs_url}/er/search?n={quote(nickname)}")))
+                                         url=labs_link(f"/er/search?n={quote(nickname)}", "results"))))
     return view
 
 

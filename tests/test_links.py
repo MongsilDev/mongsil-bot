@@ -291,7 +291,7 @@ class NoCodeTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(send.await_args.kwargs['ephemeral'])
         view = send.await_args.kwargs['view']
         self.assertIn(t.NO_CODE, text_of(view))
-        self.assertTrue(any(isinstance(i, discord.ui.Button) and i.url.endswith('/er/score') for i in view.walk_children()))
+        self.assertTrue(any(isinstance(i, discord.ui.Button) and '/er/score?utm_source=mongsilbot' in i.url for i in view.walk_children()))
 
 
 if __name__ == '__main__':

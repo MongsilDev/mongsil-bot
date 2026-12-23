@@ -12,7 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from client import ERClient
-from utils.config import config
+from utils.config import config, labs_link
 from utils.errors import handle_errors
 from utils.layouts import mark_shown
 from utils.emojis import PING_EMOJIS
@@ -158,7 +158,7 @@ def create_bot_info_layout(client: ERClient, guild: Optional[discord.Guild] = No
         ui.Button(
             style=discord.ButtonStyle.link,
             label="Labs",
-            url=config.labs_url,
+            url=labs_link("/", "info"),
         ),
     ))
     return view

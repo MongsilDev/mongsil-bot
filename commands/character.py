@@ -7,7 +7,7 @@ from discord.ext import commands
 
 from client import ERClient
 from utils import cards, labs_tier, visual
-from utils.config import config
+from utils.config import config, labs_link
 from utils.errors import APIError, NotFoundError, handle_errors
 from utils.labs_tier import Combo, Mate
 from utils.layouts import CooldownLayoutView, send_card
@@ -78,7 +78,7 @@ class CharacterView(CooldownLayoutView):
             button = ui.Button(label=other.weapon_name, style=discord.ButtonStyle.secondary, disabled=other.weapon == combo.weapon)
             button.callback = self.switch(other)
             row.add_item(button)
-        row.add_item(ui.Button(label="Labs 티어", style=discord.ButtonStyle.link, url=f"{config.labs_url}{combo.path}"))
+        row.add_item(ui.Button(label="Labs 티어", style=discord.ButtonStyle.link, url=labs_link(combo.path, "character")))
         self.add_item(row)
         return self
 

@@ -13,7 +13,8 @@ class RankCardTest(unittest.IsolatedAsyncioTestCase):
         view = rank.create_rank_layout('foo', {'nickname': '활나딘', 'mmr': 6842}, None, '정규 시즌 13')
         links = {b.label: b.url for b in view.walk_children()
                  if isinstance(b, discord.ui.Button) and b.style == discord.ButtonStyle.link}
-        self.assertEqual(links['Labs 전적'], 'https://labs.mongsil.dev/er/search?n=%ED%99%9C%EB%82%98%EB%94%98')
+        self.assertEqual(links['Labs 전적'], 'https://labs.mongsil.dev/er/search?n=%ED%99%9C%EB%82%98%EB%94%98'
+                         '&utm_source=mongsilbot&utm_medium=discord&utm_campaign=rank')
         self.assertEqual(list(links), ['Labs 전적', 'DAK.GG'])
 
     async def test_cuts_only_for_high_tier_on_ranking_server(self):

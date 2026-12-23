@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from client import ERClient
 from commands.season import get_ranked_season
 
-from utils.config import config
+from utils.config import config, labs_link
 from utils.layouts import send_card, CooldownLayoutView
 from utils.errors import handle_errors, validate_nickname, NotFoundError, ServiceDownError
 from commands import account
@@ -117,7 +117,7 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         view.add_item(ui.Container(*children, accent_colour=visual.colour('cut')))
     if image:
         view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut.webp', image))))
-    labs = ui.Button(style=discord.ButtonStyle.link, label="Labs 이터컷 예측", url=f"{config.labs_url}/er/cut")
+    labs = ui.Button(style=discord.ButtonStyle.link, label="Labs 이터컷 예측", url=labs_link("/er/cut", "cut"))
     if isinstance(view, RatingView):
         view.add_item(ui.ActionRow(view.compare_button, labs))
     else:
@@ -215,7 +215,7 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
     # labs 진단 칸은 0~20000만 받음
     query = f"?rp={mmr}" if 0 < mmr <= 20000 else ""
     view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 이터컷 예측",
-                                         url=f"{config.labs_url}/er/cut{query}#check-h")))
+                                         url=labs_link(f"/er/cut{query}#check-h", "cut"))))
     await interaction.followup.send(view=view, ephemeral=True)
 
 

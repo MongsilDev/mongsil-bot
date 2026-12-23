@@ -54,3 +54,10 @@ class BotConfig:
 
 # 전역 설정 인스턴스
 config = BotConfig.from_env()
+
+
+def labs_link(path: str, campaign: str) -> str:
+    """Labs 버튼 주소. campaign은 Labs 방문 통계에 등록된 값만 따로 집계됨"""
+    path, mark, anchor = path.partition('#')
+    return (f"{config.labs_url}{path}{'&' if '?' in path else '?'}"
+            f"utm_source=mongsilbot&utm_medium=discord&utm_campaign={campaign}{mark}{anchor}")

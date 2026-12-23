@@ -19,7 +19,7 @@ from discord.ext import commands, tasks
 from client import ERClient
 from utils import app_emojis, visual
 from utils.api_client import api_client
-from utils.config import config
+from utils.config import config, labs_link
 from utils.character_names import CHARACTER_NAMES
 from utils.errors import DISCORD_ERRORS, NotFoundError, ServiceDownError, ValidationError, handle_errors
 from utils.layouts import create_error_layout, send_card
@@ -411,7 +411,7 @@ def info_view(text: str) -> ui.LayoutView:
 
 def no_code_view() -> ui.LayoutView:
     view = info_view(NO_CODE)
-    view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 점수 계산기", url=f"{config.labs_url}/er/score")))
+    view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 점수 계산기", url=labs_link("/er/score", "tournament"))))
     return view
 
 

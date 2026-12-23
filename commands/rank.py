@@ -11,7 +11,7 @@ from client import ERClient
 
 from commands.rating import board_cuts
 from commands.season import get_ranked_season, previous_ranked_season
-from utils.config import config
+from utils.config import config, labs_link
 from utils.layouts import send_card, CooldownLayoutView
 from commands import account
 from utils import app_emojis, cards, visual
@@ -208,7 +208,7 @@ def link_row(view: ui.LayoutView, nickname: str) -> ui.ActionRow:
     if isinstance(view, RankView):
         row.add_item(view.playtime_button)
     row.add_item(ui.Button(style=discord.ButtonStyle.link, label="Labs 전적",
-                           url=f"{config.labs_url}/er/search?n={quote(nickname)}"))
+                           url=labs_link(f"/er/search?n={quote(nickname)}", "rank")))
     row.add_item(ui.Button(style=discord.ButtonStyle.link, label="DAK.GG",
                            url=f"https://dak.gg/er/players/{quote(nickname)}"))
     return row
