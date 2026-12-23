@@ -545,6 +545,72 @@ def _outlook(card: Card, rows: Sequence[Outlook], now: datetime, left: float, ri
     card.text(right, bottom + 24, end_text, LABEL, dim, align='r')
 
 
+Gap = Tuple[str, str, int, Optional[int], Optional[int]]
+
+
+def compare_card(name: str, sub: str, mmr: int, rows: Sequence[Gap]) -> bytes:
+    """내 RP와 티어별 컷. rows는 이름, 아이콘, 지금 컷, 사이 인원, 종료 예상 컷. 모든 줄에 없는 값은 열을 만들지 않음"""
+    base = rgb(COLOURS['cut'])
+    bg, low = mix(BLACK, base, .20), mix(BLACK, base, .09)
+    dim, soft, line = mix(low, INK, .75), mix(bg, INK, .75), mix(low, INK, .14)
+    head, track, table = 92, 26, 92 + 26 * len(rows) + 58
+    card = Card(table + 20 + 44 * len(rows), low)
+    card.rect(0, 0, W, head, bg)
+    end = W - PAD - card.text(W - PAD, 62, 'RP', VALUE, align='r') - 7
+    end -= card.text(end, 62, f'{mmr:,}', HERO, weight='Bold', align='r')
+    card.text(PAD, 40, name, NAME, weight='Bold', limit=end - PAD - 20)
+    card.text(PAD, 69, sub, LABEL, soft)
+
+    values = [mmr, *(v for row in rows for v in (row[2], row[4]) if v)]
+    first, span = min(values), max(max(values) - min(values), 1)
+
+    def at(value: int) -> float:
+        return PAD + 12 + (value - first) / span * (W - PAD * 2 - 24)
+
+    def ring(x: float, y: float, colour) -> None:
+        card.dot(x, y, 8, colour)
+        card.dot(x, y, 6, low)
+
+    for i, (_, icon, cut, _, final) in enumerate(rows):
+        y, colour = head + 24 + track * i, mix(rgb(TIER_COLOURS[icon]), (255, 255, 255), .2)
+        card.rect(PAD, y - .5, W - PAD, y + .5, mix(low, INK, .22))
+        if final:
+            card.rect(min(at(cut), at(final)), y - 1.5, max(at(cut), at(final)), y + 1.5, mix(low, colour, .45))
+            ring(at(final), y, colour)
+        card.dot(at(cut), y, 4.5, colour)
+    me, foot = at(mmr), head + 24 + track * len(rows) - 14
+    card.rect(me - 1, head + 12, me + 1, foot, INK)
+    half = card.width('나', LABEL, 'Bold') / 2
+    card.text(min(max(me - half, PAD), W - PAD - half * 2), foot + 17, '나', LABEL, weight='Bold')
+
+    def signed(value: int) -> str:
+        return f'{mmr - value:+,}'.replace('-', '−') if mmr != value else '0'
+
+    people, finals = any(row[3] is not None for row in rows), any(row[4] for row in rows)
+    titles = ['지금 컷', '차이'] + ['사이 인원'] * people + ['종료 예상 컷', '차이'] * finals
+    columns = {2: (420, W - PAD), 3: (330, 510, W - PAD), 4: (290, 400, 580, W - PAD), 5: (262, 350, 448, 592, W - PAD)}[len(titles)]
+    for title, x in zip(titles, columns):
+        left = x - card.text(x, table, title, LABEL, dim, align='r') - 13
+        if title == '지금 컷':
+            card.dot(left, table - 6, 4.5, dim)
+        elif title == '종료 예상 컷':
+            card.dot(left, table - 6, 6.5, dim)
+            card.dot(left, table - 6, 4.5, low)
+    for i, (tier, icon, cut, between, final) in enumerate(rows):
+        y = table + 40 + 44 * i
+        card.rect(PAD, y - 28, W - PAD, y - 27, line)
+        _paste_tier(card, icon, PAD - 4, y - 22, 32)
+        card.text(PAD + 34, y, tier, VALUE, weight='Bold')
+        cells = [(f'{cut:,}', 'Medium'), (signed(cut), 'Bold')]
+        if people:
+            cells.append(('-' if between is None else f'{between:,}명', 'Medium'))
+        if finals:
+            cells += [(f'{final:,}', 'Medium'), (signed(final), 'Bold')] if final else [('-', 'Medium')] * 2
+        for (text, weight), x in zip(cells, columns):
+            card.text(x, y, text, VALUE, weight=weight, align='r')
+    return card.bytes()
+
+
 def _legend(card: Card, y: float, items: Sequence[Tuple[str, Tuple[int, int, int]]]) -> None:
     x = float(PAD)
     for name, colour in items:

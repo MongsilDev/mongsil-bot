@@ -194,6 +194,8 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
     place = server_place(user_rank, season_id)
     lines = [f"### {current}\n**{mmr:,}** RP" + (f" | {place:,}위" if place else "")]
     board = [int(r['mmr']) for r in ranked]
+    other = rank_server(user_rank) not in (None, RANKING_SERVER)
+    rows: List[cards.Gap] = []
     tiers = tier_cuts(data)
     for tier, icon, _, _, _, cut, outlook in tiers:
         if not cut:
@@ -201,22 +203,31 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
         gap = cut - mmr
         text = f"{app_emojis.tier(icon)} {tier} " + (f"컷까지 **{gap:,}** RP" if gap > 0 else f"컷보다 **{-gap:,}** RP 위")
         # 순위표가 1000위까지라 그 아래 RP는 사이 인원을 셀 수 없음
-        if board and min(mmr, cut) >= min(board):
-            text += f", 사이에 {sum(1 for v in board if min(mmr, cut) < v < max(mmr, cut)):,}명"
-        if outlook:
-            # 보이는 종료 예상이 10 단위라 차이도 같은 값으로 계산
-            final = round(outlook[-1][1], -1)
+        between = sum(1 for v in board if min(mmr, cut) < v < max(mmr, cut)) if board and min(mmr, cut) >= min(board) else None
+        if between is not None:
+            text += f", 사이에 {between:,}명"
+        # 보이는 종료 예상이 10 단위라 차이도 같은 값으로 계산
+        final = int(round(max(outlook[-1][1], TierSystem.RANKED_GATE), -1)) if outlook else None
+        rows.append((tier, icon, int(cut), between, final))
+        if final:
             text += f"\n-# 종료 예상 컷 {final:,.0f}" + (f"까지 {final - mmr:,.0f} RP" if final > mmr else f"보다 {mmr - final:,.0f} RP 위")
         lines.append(text.strip())
-    if rank_server(user_rank) not in (None, RANKING_SERVER):
+    if other:
         lines.append(f"-# 컷은 {SERVER_NAMES[RANKING_SERVER]} 기준")
     view = ui.LayoutView()
-    view.add_item(ui.Container(ui.TextDisplay("\n".join(lines)), accent_colour=visual.colour('cut')))
+    sub = SERVER_NAMES.get(rank_server(user_rank) or RANKING_SERVER, '') + (f" {place:,}위" if place else "")
+    if other:
+        sub = f"{sub} | 컷은 {SERVER_NAMES[RANKING_SERVER]} 기준"
+    image = await cards.render(cards.compare_card, current, sub, mmr, rows) if rows else None
+    if image:
+        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'compare.webp', image))))
+    else:
+        view.add_item(ui.Container(ui.TextDisplay("\n".join(lines)), accent_colour=visual.colour('cut')))
     # labs 진단 칸은 0~20000만 받음
     query = f"?rp={mmr}" if 0 < mmr <= 20000 else ""
     view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 이터컷 예측",
                                          url=labs_link(f"/er/cut{query}#check-h", "cut"))))
-    await interaction.followup.send(view=view, ephemeral=True)
+    await interaction.followup.send(view=view, files=visual.files_of(view), ephemeral=True)
 
 
 class Rating(commands.Cog):
