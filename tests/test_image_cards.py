@@ -1,5 +1,6 @@
 import asyncio
 import io
+import sys
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -32,6 +33,10 @@ def gallery(view):
     return next(c for c in view.walk_children() if isinstance(c, discord.ui.MediaGallery)).items[0]
 
 
+def sizes(view):
+    return {name: Image.open(io.BytesIO(data)).size for name, data in visual.attached(view).items()}
+
+
 def broken(*_args):
     raise OSError('font')
 
@@ -39,6 +44,7 @@ def broken(*_args):
 class ImageCardTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         for patch in (mock.patch.object(cards, 'character_art', mock.AsyncMock(return_value=None)),
+                      mock.patch.object(cards, 'character_face', mock.AsyncMock(return_value=None)),
                       mock.patch.object(cards.logger, 'error')):
             patch.start()
             self.addCleanup(patch.stop)
@@ -51,29 +57,35 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
                                  fetch_recent_ranked=mock.AsyncMock(return_value=RECENT)):
             return await rank.build_rank_view(card[-1], 'Foo', user_id='u1')
 
-    async def test_rank_image_and_record_button(self):
-        view = await self.rank()
-        self.assertEqual(labels(view), ['시즌 기록', '플탐', 'Labs 전적', 'DAK.GG'])
+    async def test_rank_images(self):
+        with mock.patch.object(cards, 'rank_card', side_effect=cards.rank_card) as top, \
+             mock.patch.object(cards, 'recent_card', side_effect=cards.recent_card) as below:
+            view = await self.rank()
+        self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
         self.assertEqual((view.uid, view.nickname, text(view)), ('u1', 'Foo', ''))
         self.assertIsNone(gallery(view).description)
-        self.assertEqual(Image.open(io.BytesIO(visual.attached(view)['rank.webp'])).size, (1080, 624))
+        self.assertEqual(sizes(view), {'rank.webp': (1080, 660), 'recent.webp': (1080, 684)})
         cards.character_art.assert_awaited_once_with(90)
+        self.assertEqual(top.call_args.args[7], [('게임', '412'), ('승률', '13%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
+        self.assertEqual([m[1:3] for m in below.call_args.args[3]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
 
-        interaction = mock.Mock(response=mock.Mock(send_message=mock.AsyncMock()))
-        await view.record_button.callback(interaction)
-        sent = interaction.response.send_message.call_args.kwargs
-        self.assertTrue(sent['ephemeral'])
-        record = text(sent['view'])
-        self.assertIn('**412**게임 | 승률 **13%**', record)
-        self.assertLess(record.index('350게임'), record.index('52게임'))
-        self.assertEqual(record.count('게임 | 승률'), 3)
+    async def test_rank_without_recent_games(self):
+        with mock.patch.object(sys.modules[__name__], 'RECENT', []):
+            view = await self.rank()
+            alone = await self.rank(characterStats=[])
+        self.assertEqual(list(sizes(view)), ['rank.webp', 'recent.webp'])
+        self.assertEqual(list(sizes(alone)), ['rank.webp'])
+
+    def test_flow_from_first_game_of_season(self):
+        self.assertEqual(rank.flow([{'gameRank': 8, 'mmrBefore': 0, 'mmrAfter': 120}]), ([8], 0, 120))
+        self.assertEqual(rank.flow([{'gameRank': 8, 'mmrAfter': 120}]), ([8], 120, 0))
 
     async def test_rank_text_card_when_drawing_fails(self):
         with mock.patch.object(cards, 'rank_card', broken):
             view = await self.rank()
         self.assertIn('메테오라이트 4 **6,454** RP', text(view))
         self.assertIn('승률 **13%**', text(view))
-        self.assertEqual(labels(view), ['플탐', 'Labs 전적', 'DAK.GG'])
+        self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
 
     def stats(self):
         days = [date(2026, 12, 23) - timedelta(days=i) for i in range(7)]
@@ -81,33 +93,32 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
                                       mode_counts={'랭크': 8}, nickname='Foo', hourly=[[0] * 24 for _ in range(6)] + [[600] + [0] * 23],
                                       previous_seconds=3000, longest=None)
 
-    async def test_playtime_image_and_hours_button(self):
-        view = await playtime.create_playtime_card(self.stats())
-        self.assertEqual(labels(view), ['시간대', 'DAK.GG'])
+    async def test_playtime_images(self):
+        with mock.patch.object(cards, 'playtime_card', side_effect=cards.playtime_card) as drawn:
+            view = await playtime.create_playtime_card(self.stats())
+            several = await playtime.create_playtime_card(self.stats()._replace(mode_counts={'랭크': 6, '일반': 2}))
+        self.assertEqual(labels(view), ['DAK.GG'])
         self.assertIsNone(gallery(view).description)
-        interaction = mock.Mock(response=mock.Mock(send_message=mock.AsyncMock()))
-        await view.hours_button.callback(interaction)
-        sent = interaction.response.send_message.call_args.kwargs
-        self.assertTrue(sent['ephemeral'])
-        self.assertEqual([f.filename for f in sent['files']], ['hours.png'])
-        self.assertIn('하루 평균 **21분** | 게임당 **19분**', text(sent['view']))
+        self.assertEqual(list(sizes(view)), ['playtime.webp', 'hours.webp'])
+        self.assertEqual(drawn.call_args_list[0].args[3:], ([('게임', '8'), ('하루 평균', '21분'), ('게임당', '19분')], []))
+        self.assertEqual(drawn.call_args_list[1].args[4], [('랭크', '6'), ('일반', '2')])
+        self.assertGreater(sizes(several)['playtime.webp'][1], sizes(view)['playtime.webp'][1])
 
     async def test_playtime_text_card_when_drawing_fails(self):
-        with mock.patch.object(cards, 'playtime_card', broken), mock.patch.object(cards, 'hours_chart', broken):
-            view = await playtime.create_playtime_card(self.stats())
-            hours = await playtime.create_hours_layout(self.stats())
-        self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일보다 **1시간 40분** 많음 | 8게임', text(view))
-        self.assertIn('하루 평균', text(hours))
-        self.assertEqual(visual.files_of(hours), [])
+        for name in ('playtime_card', 'hours_card'):
+            with mock.patch.object(cards, name, broken):
+                view = await playtime.create_playtime_card(self.stats())
+            self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일보다 **1시간 40분** 많음 | 8게임', text(view))
+            self.assertIn('하루 평균 **21분** | 게임당 **19분**', text(view))
 
-    async def test_playtime_total_bars_and_average_agree(self):
+    async def test_playtime_total_and_average_agree(self):
         stats = self.stats()
         seconds = [8389, 6932, 16404, 2845, 7195, 5691, 2696]
         stats = stats._replace(daily_stats=dict(zip(sorted(stats.daily_stats), seconds)), total_seconds=sum(seconds))
         with mock.patch.object(cards, 'playtime_card', side_effect=cards.playtime_card) as drawn:
             await playtime.create_playtime_card(stats)
-        minutes, days = drawn.call_args.args[1], drawn.call_args.args[3]
-        self.assertEqual((minutes, sum(round(d[1] / 60) for d in days)), (13 * 60 + 56,) * 2)
+        self.assertEqual(drawn.call_args.args[1], 13 * 60 + 56)
+        self.assertIn(('하루 평균', '1시간 59분'), drawn.call_args.args[3])
         self.assertIn('하루 평균 **1시간 59분**', playtime._detail(stats))
 
     async def test_concurrent_week_chart(self):
@@ -129,7 +140,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())
-        self.assertIn('width="1080" height="624"', html)
+        self.assertIn('width="1080" height="660"', html)
 
 
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):

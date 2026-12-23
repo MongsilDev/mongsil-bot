@@ -1,3 +1,4 @@
+import asyncio
 import math
 from collections import OrderedDict
 from urllib.parse import quote
@@ -10,7 +11,7 @@ from client import ERClient
 from discord import app_commands, ui
 from discord.ext import commands
 from utils.config import config
-from utils.layouts import CooldownLayoutView, send_card
+from utils.layouts import send_card
 from utils.errors import APIError, handle_errors, NotFoundError, UID_ERRORS, ValidationError
 from utils.logging_config import get_logger
 from commands import account
@@ -20,7 +21,7 @@ logger = get_logger('플탐')
 
 KST = ZoneInfo('Asia/Seoul')
 
-# 조회 한 번에 bser를 최대 30쪽 부름. 명령, /랭크의 플탐 버튼, 닉네임 등록 뒤 조회에 같은 간격
+# 조회 한 번에 bser를 최대 30쪽 부름. 명령, /랭크의 플레이 시간 버튼, 닉네임 등록 뒤 조회에 같은 간격
 LOOKUPS = (2, 30)
 _button_lookups = commands.CooldownMapping.from_cooldown(*LOOKUPS, lambda interaction: interaction.user.id)
 
@@ -28,7 +29,7 @@ _button_lookups = commands.CooldownMapping.from_cooldown(*LOOKUPS, lambda intera
 def check_button_lookup(interaction: discord.Interaction) -> None:
     wait = _button_lookups.update_rate_limit(interaction)
     if wait:
-        raise ValidationError("플탐 버튼 반복", f"플레이 타임을 너무 자주 조회했습니다.\n{math.ceil(wait)}초 뒤에 다시 시도해주세요.")
+        raise ValidationError("플레이 시간 버튼 반복", f"플레이 시간을 너무 자주 조회했습니다.\n{math.ceil(wait)}초 뒤에 다시 시도해주세요.")
 
 class GameStats(NamedTuple):
     """게임 통계 정보를 저장하는 네임드 튜플"""
@@ -40,7 +41,7 @@ class GameStats(NamedTuple):
 
 
 class PlayTimeStats(NamedTuple):
-    """플레이 타임 통계 정보를 저장하는 네임드 튜플"""
+    """플레이 시간 통계 정보를 저장하는 네임드 튜플"""
     total_seconds: int
     daily_stats: Dict[datetime.date, int]
     games_played: int
@@ -173,7 +174,7 @@ def _longest_session(games: List[GameStats]) -> Optional[Tuple[datetime, int]]:
 
 def calculate_play_time_stats(games: List[GameStats], dates: List[datetime.date], nickname: str,
                               previous_seconds: Optional[int] = None) -> PlayTimeStats:
-    """플레이 타임 통계를 계산합니다."""
+    """플레이 시간 통계를 계산합니다."""
     games = [g for g in games if g.date >= min(dates)]
     daily_stats = {date: 0 for date in dates}
     mode_counts = {name: 0 for name in MODE_NAMES.values()}
@@ -206,10 +207,7 @@ def format_duration(seconds: int) -> str:
 
 
 def _short(seconds: int) -> str:
-    if seconds == 0:
-        return '-'
-    hours, minutes = divmod(round(seconds / 60), 60)
-    return f"{hours}시간 {minutes}분" if hours else f"{minutes}분"
+    return format_duration(seconds) if seconds else '-'
 
 
 def _compare(stats: PlayTimeStats, strong: str = '') -> str:
@@ -239,45 +237,31 @@ def _detail(stats: PlayTimeStats) -> str:
     return "\n".join(lines)
 
 
-class PlaytimeView(CooldownLayoutView):
-    """시간대 버튼이 있는 플탐 카드"""
-
-    def __init__(self, stats: PlayTimeStats):
-        super().__init__(timeout=config.view_timeout_interactive)
-        self.stats = stats
-        self.hours_button = ui.Button(style=discord.ButtonStyle.secondary, label="시간대")
-        self.hours_button.callback = self.show_hours
-
-    async def show_hours(self, interaction: discord.Interaction):
-        view = await create_hours_layout(self.stats)
-        await interaction.response.send_message(view=view, files=visual.files_of(view), ephemeral=True)
+def _stat_items(stats: PlayTimeStats) -> List[Tuple[str, str]]:
+    items = [('게임', f'{stats.games_played:,}'),
+             ('하루 평균', format_duration(_shown_minutes(stats) * 60 // len(stats.daily_stats)))]
+    if stats.games_played:
+        items.append(('게임당', format_duration(stats.total_seconds // stats.games_played)))
+    if stats.longest and stats.longest[1] >= 1800:
+        start, length = stats.longest
+        items.append((f'최장 연속 {start.month}/{start.day}', format_duration(length)))
+    return items
 
 
 async def create_playtime_card(stats: PlayTimeStats) -> ui.LayoutView:
-    """플레이 타임 이미지 카드. 그리지 못하면 글 카드"""
-    dates = sorted(stats.daily_stats)
-    days = [('오늘' if d == dates[-1] else WEEKDAYS[d.weekday()], stats.daily_stats[d], _short(stats.daily_stats[d]))
-            for d in dates]
-    minutes, compare = _shown_minutes(stats), _compare(stats)
-    image = await cards.render(cards.playtime_card, stats.nickname, minutes, compare, days)
-    if not image:
+    """플레이 시간 이미지 카드. 그리지 못하면 글 카드"""
+    modes = [(name, f'{count:,}') for name, count in stats.mode_counts.items()] if len(stats.mode_counts) > 1 else []
+    rows = [(f'{d.month}/{d.day} {WEEKDAYS[d.weekday()]}', hours, _short(stats.daily_stats[d]))
+            for d, hours in zip(sorted(stats.daily_stats), stats.hourly)]
+    top, below = await asyncio.gather(
+        cards.render(cards.playtime_card, stats.nickname, _shown_minutes(stats), _compare(stats), _stat_items(stats), modes),
+        cards.render(cards.hours_card, rows))
+    if not (top and below):
         return create_playtime_layout(stats)
-    view = PlaytimeView(stats)
-    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'playtime.png', image))))
-    view.add_item(ui.ActionRow(view.hours_button, *dakgg_row(stats.nickname).children))
-    return view
-
-
-async def create_hours_layout(stats: PlayTimeStats) -> ui.LayoutView:
-    """「시간대」 버튼으로 보여 주는 날짜별 플레이 시각과 평균"""
     view = ui.LayoutView()
-    items = [ui.TextDisplay(f"### {stats.nickname}\n-# 최근 7일 | {stats.games_played}게임")]
-    days = [WEEKDAYS[d.weekday()] for d in sorted(stats.daily_stats)]
-    image = await cards.render(cards.hours_chart, stats.hourly, days[:-1] + ['오늘'])
-    if image:
-        items.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'hours.png', image))))
-    items.append(ui.TextDisplay(_detail(stats)))
-    view.add_item(ui.Container(*items, accent_colour=visual.colour('playtime')))
+    for name, data in (('playtime.webp', top), ('hours.webp', below)):
+        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, name, data))))
+    view.add_item(dakgg_row(stats.nickname))
     return view
 
 
@@ -310,7 +294,7 @@ def dakgg_row(nickname: str) -> ui.ActionRow:
 
 
 async def get_playtime_info(client: ERClient, nickname: str, user_id: Optional[str] = None) -> Optional[PlayTimeStats]:
-    """플레이어의 플레이 타임 정보를 가져옵니다.
+    """플레이어의 플레이 시간 정보를 가져옵니다.
 
     없는 닉네임은 NotFoundError, 유저는 있는데 기록이 없으면 None.
     API 오류는 전파해 handle_errors가 안내한다.
@@ -350,7 +334,7 @@ def no_playtime_layout(nickname: str) -> ui.LayoutView:
 
 
 async def build_playtime_view(client: ERClient, nickname: str, user_id: Optional[str] = None) -> ui.LayoutView:
-    """명령과 /랭크의 플탐 버튼이 같이 씀"""
+    """명령과 /랭크의 플레이 시간 버튼이 같이 씀"""
     stats = await get_playtime_info(client, nickname, user_id)
     view = await create_playtime_card(stats) if stats else no_playtime_layout(nickname)
     view.nickname = stats.nickname if stats else None
@@ -360,13 +344,13 @@ class Playtime(commands.Cog):
     def __init__(self, client: ERClient):
         self.client = client
 
-    @app_commands.command(name="플탐", description="최근 7일 플레이 타임")
+    @app_commands.command(name="플탐", description="최근 7일 플레이 시간")
     @app_commands.describe(닉네임="이터널 리턴 닉네임, 비우면 내 닉네임")
     @app_commands.checks.cooldown(*LOOKUPS)
-    @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
+    @handle_errors(user_message="플레이 시간 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def playtime(self, interaction: discord.Interaction,
                        닉네임: Optional[str] = None):
-        """플레이어의 최근 7일 플레이 타임을 조회합니다."""
+        """플레이어의 최근 7일 플레이 시간을 조회합니다."""
         target = await account.resolve(self.client, interaction, 닉네임, self.show_registered)
         if target:
             await self.show(interaction, *target)
@@ -377,14 +361,13 @@ class Playtime(commands.Cog):
         check_button_lookup(interaction)
         await self.show(interaction, *target)
 
-    @handle_errors(user_message="플레이 타임 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
+    @handle_errors(user_message="플레이 시간 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show(self, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int]):
-        view, message = await send_card(interaction, "플레이 타임 조회 중",
+        view, message = await send_card(interaction, "플레이 시간 조회 중",
                                         lambda: account.with_account(self.client, owner, nickname, uid,
                                                                      lambda u: build_playtime_view(self.client, nickname, u)))
         if view is None:
             return
-        view.message = message
         if owner and view.nickname:
             accounts.rename(owner, view.nickname)
 
