@@ -248,11 +248,13 @@ class PlaytimeView(CooldownLayoutView):
     def __init__(self, stats: PlayTimeStats):
         super().__init__(timeout=config.view_timeout_interactive)
         self.stats = stats
+        # 버튼을 늦게 눌러도 하루 평균은 조회 시각 기준
+        self.detail = _detail(stats)
         self.hours_button = ui.Button(style=discord.ButtonStyle.secondary, label="시간대")
         self.hours_button.callback = self.show_hours
 
     async def show_hours(self, interaction: discord.Interaction):
-        view = await create_hours_layout(self.stats)
+        view = await create_hours_layout(self.stats, self.detail)
         await interaction.response.send_message(view=view, files=visual.files_of(view), ephemeral=True)
 
 
@@ -273,7 +275,7 @@ async def create_playtime_card(stats: PlayTimeStats) -> ui.LayoutView:
     return view
 
 
-async def create_hours_layout(stats: PlayTimeStats) -> ui.LayoutView:
+async def create_hours_layout(stats: PlayTimeStats, detail: str) -> ui.LayoutView:
     """「시간대」 버튼으로 보여 주는 날짜별 플레이 시각과 평균"""
     view = ui.LayoutView()
     items = [ui.TextDisplay(f"### {stats.nickname}\n-# 최근 7일 | {stats.games_played}게임")]
@@ -281,7 +283,7 @@ async def create_hours_layout(stats: PlayTimeStats) -> ui.LayoutView:
     image = await cards.render(cards.hours_chart, stats.hourly, days[:-1] + ['오늘'])
     if image:
         items.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'hours.png', image))))
-    items.append(ui.TextDisplay(_detail(stats)))
+    items.append(ui.TextDisplay(detail))
     view.add_item(ui.Container(*items, accent_colour=visual.colour('playtime')))
     return view
 

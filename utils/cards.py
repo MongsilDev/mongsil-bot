@@ -65,10 +65,10 @@ async def character_art(code: int) -> Optional[bytes]:
         session = await api_client.get_session()
         async with session.get(f"{config.labs_url}/img/er/half/{key}.v1.webp",
                                timeout=aiohttp.ClientTimeout(total=ART_TIMEOUT)) as response:
-            if response.status == 200:
+            if response.status == 200 and response.content_type.startswith('image/'):
                 data = await response.read()
             else:
-                logger.warning(f"실험체 그림 없음: {key} {response.status}")
+                logger.warning(f"실험체 그림 없음: {key} {response.status} {response.content_type}")
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         logger.warning(f"실험체 그림 받기 실패: {key} {type(e).__name__}")
     _art[key] = (time.monotonic() + ART_RETRY_SECONDS, data)

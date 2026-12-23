@@ -86,7 +86,8 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels(view), ['시간대', 'DAK.GG'])
         self.assertEqual(gallery(view).description, 'Foo, 최근 7일 플레이 시간 2시간 30분, 이전 7일보다 1시간 40분 많음')
         interaction = mock.Mock(response=mock.Mock(send_message=mock.AsyncMock()))
-        await view.hours_button.callback(interaction)
+        with mock.patch.object(playtime, 'datetime', mock.Mock(now=mock.Mock(side_effect=AssertionError))):
+            await view.hours_button.callback(interaction)
         sent = interaction.response.send_message.call_args.kwargs
         self.assertTrue(sent['ephemeral'])
         self.assertEqual([f.filename for f in sent['files']], ['hours.png'])
@@ -95,7 +96,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
     async def test_playtime_text_card_when_drawing_fails(self):
         with mock.patch.object(cards, 'playtime_card', broken), mock.patch.object(cards, 'hours_chart', broken):
             view = await playtime.create_playtime_card(self.stats())
-            hours = await playtime.create_hours_layout(self.stats())
+            hours = await playtime.create_hours_layout(self.stats(), '하루 평균')
         self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일보다 **1시간 40분** 많음 | 8게임', text(view))
         self.assertIn('하루 평균', text(hours))
         self.assertEqual(visual.files_of(hours), [])
@@ -135,6 +136,15 @@ class CharacterArtTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(await cards.character_art(90))
                 self.assertIsNone(await cards.character_art(90))
             self.assertEqual(get.call_count, 1)
+
+    async def test_error_page_is_not_kept_as_image(self):
+        for kind, expected in (('text/html', None), ('image/webp', b'x')):
+            cards._art.clear()
+            response = mock.MagicMock()
+            response.__aenter__.return_value = SimpleNamespace(status=200, content_type=kind, read=mock.AsyncMock(return_value=b'x'))
+            session = SimpleNamespace(get=mock.Mock(return_value=response))
+            with mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(return_value=session)):
+                self.assertEqual(await cards.character_art(90), expected)
 
     async def test_unknown_character(self):
         self.assertIsNone(await cards.character_art(99999))
