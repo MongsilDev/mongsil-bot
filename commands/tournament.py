@@ -933,6 +933,8 @@ class Tournament(commands.Cog):
         # (채널, 대회, 조)마다 올리거나 고친 순위 이미지 수. 마지막 라운드로 보드 행이 지워져도 남음
         self._posted: Dict[Tuple[int, str, str], int] = {}
         self._info_failed: Dict[int, float] = {}
+        # 안내를 미룬 채널과 마지막으로 남긴 이유. 동기화마다 같은 로그를 남기지 않음
+        self._skipped: Dict[int, str] = {}
         # 갱신 중이거나 쉬는 대회. 값이 True면 그사이 알림이 또 온 것
         self._changed: Dict[str, bool] = {}
 
@@ -1168,7 +1170,7 @@ class Tournament(commands.Cog):
         logger.info(f"자동 갱신 켬 {b['code']} {b['group']} 서버 {guild_id}")
 
     async def start_linked(self, channel_id: int, link: Link) -> None:
-        """관리 화면에서 고른 연결의 안내 메시지. 권한이 없으면 연결만 둠"""
+        """관리 화면에서 고른 연결의 안내 메시지"""
         code, group = link
         channel = self.client.get_channel(channel_id)
         guild = getattr(channel, 'guild', None)
@@ -1178,14 +1180,15 @@ class Tournament(commands.Cog):
             return
         missing = missing_perms(channel.permissions_for(guild.me), isinstance(channel, discord.Thread))
         ignore = tuple(r['message_id'] for r in boards_in(channel_id))
-        if missing:
-            logger.info(f"연결 안내 생략 {code} {group}: {', '.join(missing)}")
-            retry_drop(channel_id)
-            return
-        # 자리가 나면 다음 동기화에서 올림
-        if live_limit(guild.id, 0, ignore) or linker_full(channel_id, ignore):
+        # 권한이 생기거나 자리가 나면 다음 동기화에서 올림
+        if missing or live_limit(guild.id, 0, ignore) or linker_full(channel_id, ignore):
+            reason = f"{code} {group}: {', '.join(missing) or '한도'}"
+            if self._skipped.get(channel_id) != reason:
+                self._skipped[channel_id] = reason
+                logger.info(f"연결 안내 보류 {reason}")
             retry_add(channel_id, link)
             return
+        self._skipped.pop(channel_id, None)
         again = False
         try:
             b = await fetch_board(code, group)

@@ -79,10 +79,12 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         add_board(self.ch1)
         await self.cog.on_guild_remove(self.ch1.guild)
         self.assertEqual(t.boards_in(101), [])
-        # 다시 들어오면 안내를 새로 올림
-        with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': '7', **link(101)}])):
-            await self.cog.sync_all()
-        self.assertEqual((len(self.ch1.sent), len(t.boards_in(101))), (1, 1))
+        # 다시 들어온 뒤 채널 권한이 생기면 안내를 새로 올림
+        for perms, sent in ((discord.Permissions.none(), 0), (discord.Permissions.all(), 1)):
+            self.ch1.perms = perms
+            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': '7', **link(101)}])):
+                await self.cog.sync_all()
+            self.assertEqual((len(self.ch1.sent), len(t.boards_in(101))), (sent, sent))
 
     async def test_kept_link_gets_linker(self):
         t.copy_set(101, 1, CODE, 'A')
