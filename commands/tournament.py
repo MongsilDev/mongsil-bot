@@ -724,8 +724,8 @@ def links_map(links: list, code: Optional[str] = None) -> Dict[int, Link]:
 
 def linkers(links: list) -> Dict[int, int]:
     """채널 ID마다 연결한 사람"""
-    return {int(v['channelId']): int(v['by']) for v in links
-            if str(v.get('channelId')).isdigit() and str(v.get('by')).isdigit()}
+    return {int(v['channelId']): int(v['by']) if str(v.get('by')).isdigit() else 0
+            for v in links if str(v.get('channelId')).isdigit()}
 
 
 def diff_links(old: Dict[int, Link], new: Dict[int, Link]) -> Tuple[Dict[int, Link], Dict[int, Link]]:

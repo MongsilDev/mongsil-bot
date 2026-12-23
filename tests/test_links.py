@@ -60,9 +60,11 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
     async def test_kept_link_gets_linker(self):
         t.copy_set(101, 1, CODE, 'A')
         add_board(self.ch1)
-        with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': '7', **link(101)}])):
-            await self.cog.sync_all()
-        self.assertEqual(db.execute("SELECT linked_by FROM result_links").fetchone()[0], 7)
+        # 운영자가 연결한 채널을 스크림봇이 다시 연결하면 by가 비어서 옴
+        for by, saved in (('7', 7), (None, 0)):
+            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': by, **link(101)}])):
+                await self.cog.sync_all()
+            self.assertEqual(db.execute("SELECT linked_by FROM result_links").fetchone()[0], saved)
 
     async def test_scrim_links_have_no_linker_limit(self):
         channels = [FakeChannel(1000 + i, FakeGuild(100 + i // 8)) for i in range(24)]
