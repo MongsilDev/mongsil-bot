@@ -126,7 +126,7 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pause_after_errors(self):
         self.enable((GUILD, 7))
-        for error, wait in ((APIError('점검'), 60), (ServiceDownError('점검'), 120), (RateLimitError('한도'), 600)):
+        for error, wait in ((APIError('점검'), 60), (ServiceDownError('점검'), 120), (RateLimitError('한도'), 240)):
             self.reply, self.cog.resume = error, 0
             self.cog.due.clear()
             await self.cog.poll()
@@ -178,6 +178,29 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         await action
         interaction.response.edit_message.assert_not_awaited()
         self.assertIsNone(result_feeds.get(300, 7))
+
+    async def test_channel_limit_per_member(self):
+        for i in range(result_feeds.MAX_CHANNELS):
+            result_feeds.put(OTHER, 500 + i, 7, 'all')
+        view = results.ResultView(GUILD, 300, 7, 'foo')
+        action, interaction = self.press(view, '켜기')
+        await action
+        interaction.response.edit_message.assert_not_awaited()
+        self.assertIsNone(result_feeds.get(300, 7))
+        result_feeds.remove(500, 7)
+        for label in ('켜기', '3위 이내일 때만'):
+            action, interaction = self.press(view, label)
+            await action
+        self.assertEqual(result_feeds.get(300, 7), 'top3')
+
+    async def test_off_and_on_keeps_next_check(self):
+        self.enable((GUILD, 7))
+        await self.poll()
+        result_feeds.remove(300, 7)
+        await self.cog.poll()
+        self.enable((GUILD, 7))
+        await self.cog.poll()
+        self.assertEqual(self.client.api_client.get.await_count, 1)
 
     def interaction(self, channel, hidden=()):
         guild = SimpleNamespace(get_channel=lambda c: SimpleNamespace(

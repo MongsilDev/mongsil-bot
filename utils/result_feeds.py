@@ -11,6 +11,8 @@ from utils.usage_db import db
 
 logger = get_logger('경기 결과')
 
+# 한 사람이 켤 수 있는 채널 수. 모든 서버의 결과를 한 계정씩 차례로 올리므로 필요
+MAX_CHANNELS = 20
 MODES = {'all': '모든 게임', 'top3': '3위 이내일 때만'}
 
 db.executescript("""
@@ -41,6 +43,12 @@ def get(channel_id: int, user_id: int) -> Optional[str]:
     """올릴 결과의 종류. 꺼져 있으면 None"""
     row = db.execute("SELECT mode FROM result_feeds WHERE channel_id = ? AND user_id = ?", (channel_id, user_id)).fetchone()
     return row['mode'] if row else None
+
+
+def full(channel_id: int, user_id: int) -> bool:
+    """다른 채널에서 이미 한도까지 켠 유저"""
+    return db.execute("SELECT COUNT(*) FROM result_feeds WHERE user_id = ? AND channel_id != ?",
+                      (user_id, channel_id)).fetchone()[0] >= MAX_CHANNELS
 
 
 def of_user(user_id: int) -> List[sqlite3.Row]:

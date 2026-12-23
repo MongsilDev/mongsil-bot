@@ -15,7 +15,7 @@ from commands import account
 from utils import accounts, cards, guild_settings, labs_tier, result_feeds, visual
 from utils.character_names import get_character_name
 from utils.config import config, labs_link
-from utils.errors import APIError, DISCORD_ERRORS, NotFoundError, RateLimitError, ServiceDownError, UID_ERRORS, handle_errors
+from utils.errors import APIError, DISCORD_ERRORS, NotFoundError, ServiceDownError, UID_ERRORS, handle_errors
 from utils.layouts import CooldownLayoutView, create_error_layout, mark_shown, sent_message
 from utils.logging_config import get_logger
 from utils.rank_helpers import fetch_user_rank, server_place
@@ -26,7 +26,7 @@ logger = get_logger('경기 결과')
 
 # 봇이 멈춘 동안 끝난 게임의 게시 한도
 RECENT = 3600
-RATE_LIMIT_PAUSE = 600
+MAX_PAUSE = 600
 NO_CHANNEL = "이 서버에는 경기 결과를 켠 채널이 없습니다.\n서버 관리자에게 /설정에서 켜 달라고 요청해주세요."
 SAVE_FAILED = "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."
 
@@ -132,6 +132,8 @@ class ResultView(CooldownLayoutView):
             error = None if off else closed(interaction)
             if not error and not off and not accounts.get(self.user_id):
                 error = "등록한 닉네임이 없습니다.\n/결과알림을 다시 실행해주세요."
+            if not error and not off and result_feeds.full(self.channel_id, self.user_id):
+                error = f"결과 알림은 채널 {result_feeds.MAX_CHANNELS}개까지 켤 수 있습니다.\n다른 채널의 결과 알림을 꺼주세요."
             if not error and not save():
                 error = SAVE_FAILED
             if error:
@@ -187,7 +189,7 @@ class Results(commands.Cog):
             return
         try:
             watched = result_feeds.active()
-            self.due = {uid: at for uid, at in self.due.items() if uid in watched}
+            self.due = {uid: at for uid, at in self.due.items() if uid in watched or at > now}
             self.lost &= watched.keys()
             uid = min(watched, key=lambda u: self.due.get(u, 0.0), default=None)
             if uid is None or self.due.get(uid, 0.0) > now:
@@ -196,12 +198,9 @@ class Results(commands.Cog):
             last = await self.check(uid, watched[uid])
             self.due[uid] = now + (3600 if last is None else interval(last))
             self.errors = 0
-        except RateLimitError as e:
-            self.resume = now + RATE_LIMIT_PAUSE
-            logger.warning(f"결과 알림 10분 멈춤: {e}")
         except (APIError, ServiceDownError) as e:
             self.errors += 1
-            self.resume = now + min(RATE_LIMIT_PAUSE, 30 * 2 ** self.errors)
+            self.resume = now + min(MAX_PAUSE, 30 * 2 ** self.errors)
             logger.warning(f"결과 알림 조회 실패 {self.errors}회 연속: {e}")
         except Exception:
             self.resume = now + 60
