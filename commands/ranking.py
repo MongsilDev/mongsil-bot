@@ -19,9 +19,9 @@ from utils import accounts, app_emojis, rank_history, visual
 logger = get_logger('랭킹')
 
 RANKS_PER_PAGE = 10
-TOTAL_RANKS = 100
+TOTAL_RANKS = 1000
 
-# 24시간 전 목록에 없던 유저
+# 24시간 전 목록에 없다가 그 목록 인원 안으로 들어온 유저
 NEW_ENTRY = 1000
 
 class RankUser(NamedTuple):
@@ -34,6 +34,13 @@ class RankUser(NamedTuple):
     avg_rank: float = 0.0
     top_character: int = 0
     change: Optional[int] = None
+
+
+def rank_change(before: Optional[Dict[str, int]], nickname: str, rank: int) -> Optional[int]:
+    """24시간 순위 변동. 기록은 상위 100명뿐이라 그 아래에서 기록이 없으면 None"""
+    if before and nickname in before:
+        return before[nickname] - rank
+    return NEW_ENTRY if before and rank <= len(before) else None
 
 
 def format_change(change: Optional[int]) -> str:
@@ -242,14 +249,14 @@ class PaginationView(CooldownLayoutView):
         if not interaction.response.is_done():
             await interaction.response.defer()
         ranking_data = await fetch_ranking_data(self.client, self.season_id) or []
-        found = next((r for r in ranking_data[:TOTAL_RANKS] if r.get('nickname', '').lower() == name.lower()), None)
-        if not found:
+        index = next((i for i, r in enumerate(ranking_data[:TOTAL_RANKS]) if r.get('nickname', '').lower() == name.lower()), None)
+        if index is None:
             layout = create_error_layout(
-                f"'{name}' 유저는 {SERVER_NAMES[RANKING_SERVER]} 상위 {TOTAL_RANKS}명 안에 없습니다.\n/랭크로 전적을 확인해주세요.")
+                f"'{name}' 유저는 {SERVER_NAMES[RANKING_SERVER]} 상위 {TOTAL_RANKS:,}명 안에 없습니다.\n/랭크로 전적을 확인해주세요.")
             await interaction.followup.send(view=layout, ephemeral=True)
             return
-        self.highlight = found['nickname']
-        await self.update_page(interaction, (found['rank'] - 1) // RANKS_PER_PAGE + 1)
+        self.highlight = ranking_data[index]['nickname']
+        await self.update_page(interaction, index // RANKS_PER_PAGE + 1)
 
     async def update_page(self, interaction: discord.Interaction, target_page: int):
         """페이지를 업데이트합니다. 캐시에 없으면 lazy-load합니다.
@@ -352,8 +359,7 @@ async def get_ranking_info(client: ERClient, season_id: int, page: int = 1) -> O
                 wins=wins,
                 avg_rank=avg_rank,
                 top_character=top_character,
-                change=None if before is None else (
-                    before[nickname] - user_data.get('rank', 0) if nickname in before else NEW_ENTRY),
+                change=rank_change(before, nickname, user_data.get('rank', 0)),
             )
 
         users = await asyncio.gather(*[fetch_single_user(ud) for ud in page_data])
@@ -374,7 +380,7 @@ class Ranking(commands.Cog):
     def __init__(self, client: ERClient):
         self.client = client
 
-    @app_commands.command(name="랭킹", description="아시아1 상위 100명 순위")
+    @app_commands.command(name="랭킹", description="아시아1 상위 1,000명 순위")
     @handle_errors(user_message="랭킹 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def ranking_command(self, interaction: discord.Interaction):
         """랭킹을 보여줍니다."""
