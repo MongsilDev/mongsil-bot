@@ -37,6 +37,10 @@ class CompareTest(unittest.IsolatedAsyncioTestCase):
         _, draw = await self.send(8400, {'serverRank': 5, 'serverCode': 12, 'nickname': 'foo'})
         self.assertEqual(draw.call_args.args[1], '북미 5위 | 컷은 아시아1 기준')
 
+    async def test_unknown_server(self):
+        _, draw = await self.send(8400)
+        self.assertEqual(draw.call_args.args[1], '')
+
     async def test_text_when_no_cut_or_image_fails(self):
         sent, draw = await self.send(8400, cut=None)
         draw.assert_not_called()

@@ -215,7 +215,8 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
     if other:
         lines.append(f"-# 컷은 {SERVER_NAMES[RANKING_SERVER]} 기준")
     view = ui.LayoutView()
-    sub = SERVER_NAMES.get(rank_server(user_rank) or RANKING_SERVER, '') + (f" {place:,}위" if place else "")
+    # 서버를 모르는 계정에는 서버 이름을 쓰지 않음
+    sub = " ".join(filter(None, (SERVER_NAMES.get(rank_server(user_rank)), f"{place:,}위" if place else "")))
     if other:
         sub = f"{sub} | 컷은 {SERVER_NAMES[RANKING_SERVER]} 기준"
     image = await cards.render(cards.compare_card, current, sub, mmr, rows) if rows else None
