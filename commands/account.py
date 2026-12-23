@@ -1,8 +1,6 @@
 import asyncio
-from datetime import datetime
 from typing import Awaitable, Callable, List, Optional, Tuple
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands, ui
@@ -14,10 +12,10 @@ from utils.config import config
 from utils.errors import APIError, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, send_card, sent_message
 
-KST = ZoneInfo('Asia/Seoul')
-
 # 닉네임, uid, 등록한 디스코드 유저 ID
 Target = Tuple[str, Optional[str], Optional[int]]
+# 컴포넌트 40개 제한. 알림 하나가 3개를 씀
+MAX_FEEDS = 5
 AfterRegister = Callable[[discord.Interaction, str, str, int], Awaitable[None]]
 
 async def account_summary(client: ERClient, user_id: int, uid: str, nickname: str):
@@ -56,19 +54,28 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
         detail += [f"승률 {wins / games * 100:.0f}%", f"평균 순위 {float(stats.get('averageRank', 0.0)):.1f}위"]
     lines.append("-# " + " | ".join(detail))
     most = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
-    faces = [app_emojis.character(c.get('characterCode', 0)) or get_character_name(c.get('characterCode', 0)) for c in most]
-    if faces:
-        lines.append("모스트 " + " ".join(faces))
+    if most:
+        lines.append("  ".join(f"{app_emojis.character(c.get('characterCode', 0))} {get_character_name(c.get('characterCode', 0))} "
+                               f"{int(c.get('totalGames', 0)):,}게임".strip() for c in most))
     return "\n".join(lines), TierSystem.get_tier_icon(tier)
 
 
-async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
+def feed_place(client: ERClient, guild_id: int, channel_id: int, here: Optional[int]) -> str:
+    """결과 알림 채널. 다른 서버의 채널 멘션은 이름이 보이지 않아 서버와 채널 이름을 글로 씀"""
+    if guild_id == here:
+        return f"<#{channel_id}>"
+    guild = client.get_guild(guild_id)
+    channel = guild and guild.get_channel(channel_id)
+    return discord.utils.escape_markdown(f"{guild.name} #{channel.name}") if channel else "다른 서버"
+
+
+async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] = None) -> ui.LayoutView:
     view = CooldownLayoutView(timeout=config.view_timeout_interactive)
     account = accounts.get(user_id)
 
     async def keep(interaction: discord.Interaction):
         await interaction.response.defer()
-        card = await account_view(client, interaction.user.id)
+        card = await account_view(client, interaction.user.id, interaction.guild_id)
         card.message = await interaction.edit_original_response(view=card)
 
     async def clear_lookups(interaction: discord.Interaction):
@@ -92,17 +99,16 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         ))
         return view
 
-    uid, nickname, updated = account
+    uid, nickname, _ = account
     summary, icon = await account_summary(client, user_id, uid, nickname)
     nickname = (accounts.get(user_id) or account)[1]
-    day = datetime.fromtimestamp(updated, KST)
     header = ui.TextDisplay(f"### {nickname}\n{summary}")
     top = (ui.Section(header, accessory=ui.Thumbnail(media=f"https://cdn.mongsil.dev/mongsilbot/tier2/{icon}.png"))
            if icon else header)
 
     change = ui.Button(style=discord.ButtonStyle.secondary, label="닉네임 변경")
     change.callback = lambda i: i.response.send_modal(RegisterModal(client))
-    remove = ui.Button(style=discord.ButtonStyle.danger, label="등록 해제")
+    remove = ui.Button(style=discord.ButtonStyle.secondary, label="등록 해제")
 
     async def unregister(interaction: discord.Interaction):
         if not accounts.delete(interaction.user.id):
@@ -123,13 +129,28 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         await interaction.response.edit_message(view=ask)
 
     remove.callback = confirm
+
+    def feed(guild: int, channel: int, mode: str) -> ui.Section:
+        off = ui.Button(style=discord.ButtonStyle.secondary, label="끄기")
+
+        async def stop(interaction: discord.Interaction):
+            if not result_feeds.remove(channel, interaction.user.id):
+                await interaction.response.send_message(
+                    view=create_error_layout("설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."), ephemeral=True)
+                return
+            await keep(interaction)
+
+        off.callback = stop
+        return ui.Section(ui.TextDisplay(f"**경기 결과 알림** {feed_place(client, guild, channel, guild_id)}\n-# {result_feeds.MODES[mode]}"),
+                          accessory=off)
+
     dakgg = ui.Button(style=discord.ButtonStyle.link, label="DAK.GG",
                       url=f"https://dak.gg/er/players/{quote(nickname)}")
     view.add_item(ui.Container(
         top,
         ui.Separator(),
-        ui.TextDisplay(f"-# {day:%Y.%m.%d} 등록"),
-        ui.ActionRow(dakgg, change, *clear, remove),
+        *(feed(row['guild_id'], row['channel_id'], row['mode']) for row in result_feeds.of_user(user_id)[:MAX_FEEDS]),
+        ui.ActionRow(change, *clear, remove, dakgg),
         accent_colour=visual.tier_colour(icon) if icon else visual.colour('info'),
     ))
     return view
@@ -173,7 +194,7 @@ class RegisterModal(ui.Modal, title="닉네임 등록"):
             return
         if before and before[0] != uid:
             result_feeds.restart(interaction.user.id)
-        card = await account_view(self.client, interaction.user.id)
+        card = await account_view(self.client, interaction.user.id, interaction.guild_id)
         card.message = await interaction.edit_original_response(view=card)
         if self.after:
             await self.after(interaction, name, uid, interaction.user.id)
@@ -265,7 +286,7 @@ class Account(commands.Cog):
     @handle_errors(user_message="계정 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def account_command(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        card = await account_view(self.client, interaction.user.id)
+        card = await account_view(self.client, interaction.user.id, interaction.guild_id)
         card.message = await interaction.followup.send(view=card, ephemeral=True, wait=True)
         mark_shown(interaction)
 

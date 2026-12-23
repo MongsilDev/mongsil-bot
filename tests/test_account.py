@@ -1,10 +1,12 @@
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
+import discord
 import helpers  # noqa: F401
 
 from commands import account, playtime
-from utils import accounts, rank_helpers
+from utils import accounts, guild_settings, rank_helpers, result_feeds
 from utils.errors import NotFoundError
 
 
@@ -37,6 +39,47 @@ class StoredAccountTest(unittest.IsolatedAsyncioTestCase):
         stats = await account.with_account(c, 7, 'foo', 'old', lambda u: rank_helpers.fetch_user_stats_solo(c, u, 43))
         self.assertEqual(stats['mmr'], 1)
         self.assertEqual(accounts.get(7)[0], 'new')
+
+
+class ResultFeedRowTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        accounts.save(7, 'u', 'foo')
+        self.addCleanup(accounts.delete, 7)
+        for guild, channel in ((1, 100), (2, 200)):
+            guild_settings.put(guild, 'result_mode', 'only')
+            guild_settings.put(guild, 'result_channels', [channel])
+            self.addCleanup(guild_settings.put, guild, 'result_mode', 'off')
+            self.addCleanup(guild_settings.put, guild, 'result_channels', [])
+        self.addCleanup(result_feeds.remove_user, 7)
+        other = SimpleNamespace(name='옆집', get_channel=lambda c: SimpleNamespace(name='전적'))
+        self.client = mock.Mock(get_guild=lambda g: other)
+
+    async def card(self):
+        with mock.patch.object(account, 'account_summary', mock.AsyncMock(return_value=('요약', None))):
+            return await account.account_view(self.client, 7, 1)
+
+    def off(self, view):
+        return [c for c in view.walk_children() if isinstance(c, discord.ui.Button) and c.label == '끄기']
+
+    async def test_hidden_without_feed(self):
+        view = await self.card()
+        self.assertNotIn('경기 결과 알림', helpers.text_of(view))
+        self.assertEqual(self.off(view), [])
+        result_feeds.put(1, 101, 7, 'all')
+        self.assertEqual(self.off(await self.card()), [])
+
+    async def test_each_feed_turns_off_alone(self):
+        result_feeds.put(1, 100, 7, 'top3')
+        result_feeds.put(2, 200, 7, 'all')
+        view = await self.card()
+        self.assertIn('<#100>\n-# 3위 이내일 때만', helpers.text_of(view))
+        self.assertIn('옆집 #전적\n-# 모든 게임', helpers.text_of(view))
+        interaction = mock.Mock(user=SimpleNamespace(id=7), guild_id=1)
+        interaction.response = mock.AsyncMock()
+        interaction.edit_original_response = mock.AsyncMock()
+        with mock.patch.object(account, 'account_summary', mock.AsyncMock(return_value=('요약', None))):
+            await self.off(view)[1].callback(interaction)
+        self.assertEqual((result_feeds.get(100, 7), result_feeds.get(200, 7)), ('top3', None))
 
 
 if __name__ == '__main__':

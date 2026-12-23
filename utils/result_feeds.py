@@ -11,7 +11,7 @@ from utils.usage_db import db
 
 logger = get_logger('경기 결과')
 
-MODES = {'all': '모든 게임', 'top3': '3위 안'}
+MODES = {'all': '모든 게임', 'top3': '3위 이내일 때만'}
 
 db.executescript("""
 CREATE TABLE IF NOT EXISTS result_feeds (
@@ -41,6 +41,12 @@ def get(channel_id: int, user_id: int) -> Optional[str]:
     """올릴 결과의 종류. 꺼져 있으면 None"""
     row = db.execute("SELECT mode FROM result_feeds WHERE channel_id = ? AND user_id = ?", (channel_id, user_id)).fetchone()
     return row['mode'] if row else None
+
+
+def of_user(user_id: int) -> List[sqlite3.Row]:
+    """켜 둔 결과 알림. 관리자가 끈 채널은 뺌"""
+    return [r for r in db.execute("SELECT guild_id, channel_id, mode FROM result_feeds WHERE user_id = ? ORDER BY since", (user_id,))
+            if r['channel_id'] in guild_settings.result_channels(r['guild_id'])]
 
 
 def put(guild_id: int, channel_id: int, user_id: int, mode: str) -> bool:

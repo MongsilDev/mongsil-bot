@@ -116,7 +116,7 @@ class ResultView(CooldownLayoutView):
             buttons = [self.button(name, discord.ButtonStyle.secondary, lambda k=key: self.put(k), disabled=key == mode)
                        for key, name in MODES.items()]
         if mode:
-            buttons.append(self.button("끄기", discord.ButtonStyle.danger,
+            buttons.append(self.button("끄기", discord.ButtonStyle.secondary,
                                        lambda: result_feeds.remove(self.channel_id, self.user_id), off=True))
         else:
             buttons.append(self.button("켜기", discord.ButtonStyle.success, lambda: self.put('all')))

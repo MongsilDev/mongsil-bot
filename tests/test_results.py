@@ -168,7 +168,7 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
     async def test_buttons(self):
         view = results.ResultView(GUILD, 300, 7, 'foo')
         self.assertIn('꺼짐', helpers.text_of(view))
-        for label, mode in (('켜기', 'all'), ('3위 안', 'top3'), ('끄기', None)):
+        for label, mode in (('켜기', 'all'), ('3위 이내일 때만', 'top3'), ('끄기', None)):
             action, interaction = self.press(view, label)
             await action
             interaction.response.edit_message.assert_awaited_once()
