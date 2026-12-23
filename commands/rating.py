@@ -6,7 +6,7 @@ import discord
 from discord import ui
 from discord.ext import commands
 from discord import app_commands
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 from client import ERClient
 from commands.season import get_ranked_season
 
@@ -77,17 +77,20 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
             lines.append(f"`{i}` **{discord.utils.escape_markdown(r['nickname'])}** {r['rp']:,} RP{tail}")
         return "\n".join(lines)
 
-    def block(tier, icon, place, official, found, start, outlook) -> str:
-        head = f"{app_emojis.tier(icon)} {tier} {place:,}위".strip()
+    def figures(tier, icon, place, official, found, start, outlook) -> cards.Cut:
+        """이름, 아이콘, 컷, 하루 증감, 종료 예상"""
         if not start:
-            return f"{head} 정보 없음"
-        text = f"{head} {'약 ' if found and found[2] else ''}**{start:,}** RP"
+            return f"{tier} {place:,}위", icon, "", "", ""
         before = _day_ago(history, official + 2 if found else official)
-        if before:
-            text += f" `24시간 {start - before:+,}`" if start != before else " `24시간 0`"
-        if outlook and season_end:
-            text += f"\n-# 종료 예상 **{round(max(outlook[-1][1], TierSystem.RANKED_GATE), -1):,.0f}**"
-        return text
+        change = "" if not before else f"{start - before:+,}" if start != before else "0"
+        final = f"{round(max(outlook[-1][1], TierSystem.RANKED_GATE), -1):,.0f}" if outlook and season_end else ""
+        return f"{tier} {place:,}위", icon, f"{'약 ' if found and found[2] else ''}{start:,}", change, final
+
+    def block(name, icon, value, change, final) -> str:
+        head = f"{app_emojis.tier(icon)} {name}".strip()
+        if not value:
+            return f"{head} 정보 없음"
+        return f"{head} **{value}** RP" + (f" `24시간 {change}`" if change else "") + (f"\n-# 종료 예상 **{final}**" if final else "")
 
     sub = [season_name, SERVER_NAMES[RANKING_SERVER]]
     if season_end:
@@ -96,17 +99,20 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         if days >= 0:
             sub[0] += f" D-{days}" if days else " D-day"
     sub.append(datetime.fromtimestamp(data.get('updatedAt', 0), rank_history.KST).strftime('%H')+':00 기준')
-    children = [
+    cuts = [figures(*t) for t in tiers]
+    stale = labs_cut.stale(data)
+    # 시즌 초 300위가 8,300을 넘기 전에는 이터니티 컷이 늘 8,300이라 그 자리에 도달 순서를 글로 보여 줌
+    drawn = not race and not stale and all(c[2] for c in cuts)
+    chart = await _outlook_chart(" | ".join(sub), cuts if drawn else (), history, tiers, now) if season_end else None
+    children = [] if chart and drawn else [
         ui.TextDisplay("### 이터컷\n-# " + " | ".join(sub)),
-        # 시즌 초 300위가 8,300을 넘기 전에는 이터니티 컷이 늘 8,300이라 그 자리에 도달 순서를 보여 줌
-        ui.TextDisplay("\n".join(race_block(t[1]) if race and t[0] == '이터니티' else block(*t) for t in tiers)),
+        ui.TextDisplay("\n".join(race_block(t[1]) if race and t[0] == '이터니티' else block(*c) for t, c in zip(tiers, cuts))),
     ]
 
     charts: List[Tuple[str, Optional[bytes]]] = []
-    chart = await _outlook_chart(history, tiers, now) if season_end else None
     if chart:
-        charts.append(('cut_outlook.png', chart))
-    if labs_cut.stale(data):
+        charts.append(('cut_outlook.webp', chart))
+    if stale:
         children.append(ui.TextDisplay("-# 자료 갱신이 늦어지고 있습니다."))
     if not chart:
         week_ago = time.time() - 7 * 86400
@@ -121,11 +127,9 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
                 charts.append(('cut.png', chart))
 
     if ranked:
-        text, chart = await _spread(ranked, *(t[5] for t in tiers))
-        if text:
-            children += [ui.Separator(), ui.TextDisplay(text)]
-        charts.append(('cut_spread.png', chart))
-    view.add_item(ui.Container(*children, accent_colour=visual.colour('cut')))
+        charts.append(('cut_spread.webp', await _spread(ranked, *(t[5] for t in tiers))))
+    if children:
+        view.add_item(ui.Container(*children, accent_colour=visual.colour('cut')))
     for name, data in charts:
         if data:
             view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, name, data))))
@@ -137,7 +141,7 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
     return view
 
 
-async def _outlook_chart(history, tiers, now: datetime) -> Optional[bytes]:
+async def _outlook_chart(sub: str, cuts: Sequence[cards.Cut], history, tiers, now: datetime) -> Optional[bytes]:
     """최근 2주 휴면 강등 컷과 시즌 종료까지 날마다 오전 9시 예상 범위. 예상이 하나도 없으면 None"""
     rows = []
     for tier, icon, _, official, _, start, outlook in tiers:
@@ -145,17 +149,16 @@ async def _outlook_chart(history, tiers, now: datetime) -> Optional[bytes]:
             own = [p for p in rank_history.at_nine(history, official + 2)[-14:] if p[0] < now]
             rows.append((tier, visual.TIER_COLOURS[icon], own + [(now, start)],
                          [(t, *(max(v, TierSystem.RANKED_GATE) for v in vals)) for t, *vals in outlook]))
-    return await cards.render(cards.cut_chart, rows, now) if rows else None
+    return await cards.render(cards.cut_card, sub, cuts, rows, now) if rows else None
 
 
-async def _spread(ranked: List[Dict], eternity: Optional[int], demigod: Optional[int]) -> Tuple[str, Optional[bytes]]:
+async def _spread(ranked: List[Dict], eternity: Optional[int], demigod: Optional[int]) -> Optional[bytes]:
     """상위 1,000명 RP 분포와 주요 순위 RP"""
     by_rank = {r['rank']: int(r['mmr']) for r in ranked}
-    tops = " | ".join(f"{rank}위 **{by_rank[rank]:,}**" for rank in (1, 100, 500) if rank in by_rank)
-    chart = await cards.render(cards.spread_chart, [int(r['mmr']) for r in ranked[:1000]],
-                               [(rp, name, visual.TIER_COLOURS[icon]) for rp, name, icon in
-                                ((eternity, '이터니티', '10'), (demigod, '데미갓', '9')) if rp])
-    return tops, chart
+    return await cards.render(cards.spread_card, [int(r['mmr']) for r in ranked[:1000]],
+                              [(f'{rank}위', f'{by_rank[rank]:,}') for rank in (1, 100, 500) if rank in by_rank],
+                              [(rp, name, visual.TIER_COLOURS[icon]) for rp, name, icon in
+                               ((eternity, '이터니티', '10'), (demigod, '데미갓', '9')) if rp])
 
 
 class RatingView(CooldownLayoutView):

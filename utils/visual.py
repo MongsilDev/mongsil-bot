@@ -161,11 +161,6 @@ def _ticks(lo: float, hi: float, count: int = 5) -> List[float]:
     return ticks
 
 
-def line_chart(points: Sequence[Tuple[datetime, float]], accent: int, *, hours: int) -> Optional[bytes]:
-    """시간 축 선 그래프. 아래 채움, 최고와 최저 표시"""
-    return lines_chart([(points, accent)], hours=hours, fill=True, height=260)
-
-
 def lines_chart(series: Sequence[Tuple[Sequence[Tuple[datetime, float]], int]], *, hours: int,
                 fill: bool = False, legend: Sequence[str] = (), height: int = 240) -> Optional[bytes]:
     colours = [accent for _, accent in series]

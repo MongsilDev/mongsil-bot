@@ -273,19 +273,21 @@ async def create_season_layout(season_info: Optional[SeasonInfo], patches: Seque
 
     left = (end.date() - now.date()).days
     if now < start:
-        head = f"시작까지 **{(start.date() - now.date()).days}**일"
+        head = (str((start.date() - now.date()).days), "일 뒤 시작")
     elif now >= end:
-        head = "시즌 종료"
+        head = ("시즌 종료", "")
     else:
-        head = f"종료까지 **{left}**일" if left else "오늘 종료"
-    lines = [f"### {title}", head, f"-# {_day(start)} ~ {_day(end)}"]
+        head = (str(left), "일 남음") if left else ("오늘 종료", "")
+    stats = [("시작", _day(start)), ("종료", _day(end))]
     if coming := next((p for p in [*in_season, *guesses] if p.applied > now), None):
-        lines.append(f"-# 다음 패치 {coming.version} | {coming.applied.month}/{coming.applied.day}")
-    view.add_item(ui.Container(ui.TextDisplay("\n".join(lines)), accent_colour=visual.colour('season')))
-    chart = await cards.render(cards.season_chart, start, end, now, [(p.applied, p.version) for p in in_season],
+        stats.append((f"다음 패치 {coming.version}", f"{coming.applied.month}월 {coming.applied.day}일" + (" 예상" if coming in guesses else "")))
+    chart = await cards.render(cards.season_card, title, head, stats, start, end, now, [(p.applied, p.version) for p in in_season],
                                [(p.applied, p.version) for p in guesses])
     if chart:
-        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'season.png', chart))))
+        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'season.webp', chart))))
+    else:
+        lines = [f"### {title}", f"**{head[0]}**{head[1]}", *(f"-# {k} {v}" for k, v in stats)]
+        view.add_item(ui.Container(ui.TextDisplay("\n".join(lines)), accent_colour=visual.colour('season')))
     view.add_item(ui.ActionRow(
         ui.Button(style=discord.ButtonStyle.link, label="공식 사이트", url="https://playeternalreturn.com/"),
         ui.Button(style=discord.ButtonStyle.link, label=f"{latest.version} 패치 노트" if latest else "패치 노트",

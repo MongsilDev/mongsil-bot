@@ -89,7 +89,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         view = await character.CharacterView(character.pick('나딘'), 1).build()
         self.assertEqual(labels(view), [('석궁', True), ('활', False), ('Labs 티어', False)])
         self.assertIn('/er/tier/nadine-crossbow', [b.url for b in view.walk_children() if isinstance(b, discord.ui.Button)][-1])
-        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(1080, 636), (1080, 438)])
+        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(1080, 384), (1080, 186)])
         with mock.patch.object(cards, 'render', mock.AsyncMock(return_value=None)):
             await view.build()
         self.assertEqual(visual.attached(view), {})

@@ -84,7 +84,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
         self.assertEqual((view.uid, view.nickname, text(view)), ('u1', 'Foo', ''))
         self.assertIsNone(gallery(view).description)
-        self.assertEqual(sizes(view), {'rank.webp': (1080, 666), 'recent.webp': (1080, 684)})
+        self.assertEqual(sizes(view), {'rank.webp': (1080, 429), 'recent.webp': (1080, 438)})
         cards.character_art.assert_awaited_once_with(90, None)
         self.assertEqual(top.call_args.args[7], [('게임', '412'), ('승률', '13%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
         self.assertEqual([m[1:3] for m in below.call_args.args[3]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
@@ -152,19 +152,20 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         data = concurrent.ConcurrentData.__new__(concurrent.ConcurrentData)
         data.data = [(now - timedelta(days=9), 99999)] + [(now - timedelta(hours=h), 5000 + h) for h in range(167, 0, -1)]
         with mock.patch.object(concurrent, 'concurrent_data', data), \
-             mock.patch.object(cards, 'week_chart', side_effect=cards.week_chart) as drawn:
+             mock.patch.object(cards, 'concurrent_card', side_effect=cards.concurrent_card) as drawn:
             view = await concurrent.create_concurrent_layout(6000)
-            self.assertEqual(drawn.call_args.args[0][-1][1], 6000)
+            count, stats, points = drawn.call_args.args
             drawn.side_effect = broken
             fallback = await concurrent.create_concurrent_layout(6000)
             data.data = []
             alone = await concurrent.create_concurrent_layout(6000)
-        self.assertIn('# 6,000명', text(view))
-        self.assertIn('최고 **6,000**명', text(view))
-        self.assertIn('최저 **5,001**명', text(view))
-        self.assertEqual(sizes(view), {'concurrent.png': (1080, 486)})
-        self.assertEqual(Image.open(io.BytesIO(visual.attached(fallback)['concurrent.png'])).size, (720, 260))
-        self.assertEqual(visual.attached(alone), {})
+        self.assertEqual((count, points[-1][1]), (6000, 6000))
+        self.assertEqual([v for _, v in stats[1:]], ['6,000명', '5,001명'])
+        self.assertEqual(sizes(view), {'concurrent.webp': (1080, 585)})
+        self.assertEqual(text(view), '')
+        self.assertIn('# 6,000명', text(fallback))
+        self.assertIn('**5,001명**', text(fallback))
+        self.assertIn('# 6,000명', text(alone))
 
     async def test_season_dates_are_text(self):
         now = datetime.now(season.KST).replace(hour=12, minute=0, second=0, microsecond=0)
@@ -172,18 +173,20 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         card = lambda start, end, notes: season.create_season_layout(
             season.SeasonInfo(43, now + timedelta(days=start), now + timedelta(days=end), '정규 시즌 13'), notes)
         view = await card(-30, 40, [note('13.1', -30), note('13.2', -10)])
+        self.assertEqual(sizes(view), {'season.webp': (1080, 456)})
         coming = now + timedelta(days=4)
-        self.assertIn('종료까지 **40**일', text(view))
-        self.assertIn(f'다음 패치 13.3 | {coming.month}/{coming.day}', text(view))
-        self.assertEqual(sizes(view), {'season.png': (1080, 252)})
-        self.assertIn('시작까지 **5**일', text(await card(5, 90, [])))
-        self.assertIn('시즌 종료', text(await card(-90, -1, [])))
-        with mock.patch.object(cards, 'season_chart', broken):
-            self.assertEqual(sizes(await card(-30, 40, [])), {})
+        with mock.patch.object(cards, 'season_card', broken):
+            fallback = text(await card(-30, 40, [note('13.1', -30), note('13.2', -10)]))
+            self.assertIn('**40**일 남음', fallback)
+            self.assertIn(f'다음 패치 13.3 {coming.month}월 {coming.day}일 예상', fallback)
+            self.assertIn('**5**일 뒤 시작', text(await card(5, 90, [])))
+            self.assertIn('**시즌 종료**', text(await card(-90, -1, [])))
+        for start, end in ((5, 90), (-90, -1), (-90, 0)):
+            self.assertEqual(sizes(await card(start, end, [])), {'season.webp': (1080, 456)})
 
     async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())
-        self.assertIn('width="1080" height="666"', html)
+        self.assertIn('width="1080" height="429"', html)
 
 
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):

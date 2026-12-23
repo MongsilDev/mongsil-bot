@@ -9,7 +9,7 @@ from unittest import mock
 import helpers  # noqa: F401
 
 from commands import rating
-from utils import labs_cut, rank_history, visual
+from utils import cards, labs_cut, rank_history, visual
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/cut.json').read_text())
 
@@ -88,15 +88,21 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
     def test_spread_and_forecast_in_card(self):
         now = round(time.time())
         data = json.loads(json.dumps(FIXTURE))
-        data['season'] = {**data['season'], 'end': now + 9 * 86400}
+        data['updatedAt'], data['season'] = now, {**data['season'], 'end': now + 9 * 86400}
         data['tiers']['eternity'].update(cut=8600, dropped=3, estimated=False,
                                          forecast=[[now + i * 86400, 8600.0 + i, 8590.0, 8700.0, 8580.0] for i in range(1, 10)])
         ranked = [{'nickname': f'p{i}', 'rank': i + 1, 'mmr': 11000 - i * 3} for i in range(1000)]
-        view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
+        with mock.patch.object(cards, 'cut_card', side_effect=cards.cut_card) as cut, \
+             mock.patch.object(cards, 'spread_card', side_effect=cards.spread_card) as spread:
+            view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
+            self.assertEqual(sorted(visual.attached(view)), ['cut_outlook.webp', 'cut_spread.webp'])
+            self.assertFalse([c for c in view.walk_children() if hasattr(c, 'content')])
+            self.assertEqual(cut.call_args.args[1][0], ('이터니티 300위', '10', '8,600', '', '8,610'))
+            self.assertEqual(spread.call_args.args[1], [('1위', '11,000'), ('100위', '10,703'), ('500위', '9,503')])
+            cut.side_effect = ValueError
+            view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
         text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
         self.assertIn('종료 예상 **8,610**', text)
-        self.assertIn('1위 **11,000** | 100위 **10,703** | 500위 **9,503**', text)
-        self.assertEqual(sorted(visual.attached(view)), ['cut_outlook.png', 'cut_spread.png'])
 
     def card_text(self):
         view = asyncio.run(rating.create_rating_layout(labs_cut.cut(41), '정규 시즌 12', 41))

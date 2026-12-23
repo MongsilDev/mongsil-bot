@@ -194,26 +194,26 @@ async def create_concurrent_layout(current_count: int) -> ui.LayoutView:
     now = datetime.now(timezone.utc)
     view = ui.LayoutView(timeout=None)
 
-    head = f"### 이터널 리턴 동시 접속자\n# {current_count:,}명"
+    stats = []
     yesterday = concurrent_data.count_at(now - timedelta(hours=24))
     if yesterday:
         change = (current_count - yesterday) / yesterday * 100
-        head += f"\n-# 어제 같은 시각 대비 **{change:+.1f}%**".replace('-0.0', '+0.0')
-    children = [ui.TextDisplay(head)]
+        stats.append(('어제 같은 시각 대비', f"{change:+.1f}%".replace('-0.0', '+0.0')))
 
     points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + [(now, current_count)]
     chart = None
     if len(points) >= 2:
         counts = [p for p in concurrent_data.data if p[0] >= points[0][0] and p[1] > 0] + [(now, current_count)]
-        ends = [(name, pick(counts, key=lambda p: p[1])) for name, pick in (('최고', max), ('최저', min))]
-        children.append(ui.TextDisplay("-# 7일 " + " | ".join(
-            f"{name} **{count:,}**명 {at.astimezone(visual.KST):%-m/%-d}" for name, (at, count) in ends)))
-        span = (now - points[0][0]).total_seconds() / 3600
-        chart = (await cards.render(cards.week_chart, points)
-                 or visual.line_chart(points, visual.COLOURS['concurrent'], hours=span))
-    view.add_item(ui.Container(*children, accent_colour=visual.colour('concurrent')))
+        for name, pick in (('최고', max), ('최저', min)):
+            at, count = pick(counts, key=lambda p: p[1])
+            stats.append((f"7일 {name} {at.astimezone(visual.KST):%-m/%-d}", f"{count:,}명"))
+        chart = await cards.render(cards.concurrent_card, current_count, stats, points)
     if chart:
-        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'concurrent.png', chart))))
+        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'concurrent.webp', chart))))
+    else:
+        head = f"### 이터널 리턴 동시 접속자\n# {current_count:,}명"
+        view.add_item(ui.Container(ui.TextDisplay("\n-# ".join([head, *(f"{k} **{v}**" for k, v in stats)])),
+                                   accent_colour=visual.colour('concurrent')))
 
     view.add_item(ui.ActionRow(
         ui.Button(style=discord.ButtonStyle.link, label="SteamDB",
