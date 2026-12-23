@@ -55,7 +55,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         view = await self.rank()
         self.assertEqual(labels(view), ['시즌 기록', '플탐', 'Labs 전적', 'DAK.GG'])
         self.assertEqual((view.uid, view.nickname, text(view)), ('u1', 'Foo', ''))
-        self.assertEqual(gallery(view).description, 'Foo, 메테오라이트 4, 6,454 RP, 메테오라이트 3까지 246 RP, 최근 10게임 +100 RP')
+        self.assertIsNone(gallery(view).description)
         self.assertEqual(Image.open(io.BytesIO(visual.attached(view)['rank.webp'])).size, (1080, 624))
         cards.character_art.assert_awaited_once_with(90)
 
@@ -84,7 +84,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
     async def test_playtime_image_and_hours_button(self):
         view = await playtime.create_playtime_card(self.stats())
         self.assertEqual(labels(view), ['시간대', 'DAK.GG'])
-        self.assertEqual(gallery(view).description, 'Foo, 최근 7일 플레이 시간 2시간 30분, 이전 7일보다 1시간 40분 많음')
+        self.assertIsNone(gallery(view).description)
         interaction = mock.Mock(response=mock.Mock(send_message=mock.AsyncMock()))
         await view.hours_button.callback(interaction)
         sent = interaction.response.send_message.call_args.kwargs
@@ -127,10 +127,9 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(Image.open(io.BytesIO(visual.attached(fallback)['concurrent.png'])).size, (720, 260))
         self.assertEqual(visual.attached(alone), {})
 
-    async def test_web_preview_uses_image_size_and_alt(self):
+    async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())
         self.assertIn('width="1080" height="624"', html)
-        self.assertIn('alt="Foo, 메테오라이트 4,', html)
 
 
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):

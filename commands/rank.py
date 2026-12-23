@@ -123,9 +123,7 @@ async def create_rank_card(
     view = RankView(client, actual_nickname) if client else ui.LayoutView()
     if isinstance(view, RankView):
         view.record = lambda: create_record_layout(actual_nickname, stats, season_name, place, icon)
-    alt = [actual_nickname, tier, f"{mmr:,} RP", line] + ([f"최근 {len(places)}게임 {gain:+,} RP"] if places else [])
-    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(
-        visual.attach(view, 'rank.webp', image), description=", ".join(filter(None, alt)))))
+    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'rank.webp', image))))
     view.add_item(link_row(view, actual_nickname))
     return view
 

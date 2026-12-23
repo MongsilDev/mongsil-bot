@@ -263,9 +263,7 @@ async def create_playtime_card(stats: PlayTimeStats) -> ui.LayoutView:
     if not image:
         return create_playtime_layout(stats)
     view = PlaytimeView(stats)
-    alt = [stats.nickname, f"최근 7일 플레이 시간 {format_duration(minutes * 60)}", compare]
-    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(
-        visual.attach(view, 'playtime.png', image), description=", ".join(filter(None, alt)))))
+    view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'playtime.png', image))))
     view.add_item(ui.ActionRow(view.hours_button, *dakgg_row(stats.nickname).children))
     return view
 
