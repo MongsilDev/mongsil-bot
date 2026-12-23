@@ -84,7 +84,7 @@ def season_line(stats: Dict[str, Any]) -> str:
     # 탑1은 솔로 승률과 같은 지표
     return (
         f"**{games:,}**게임 | 승률 **{win_rate:.0f}%** | "
-        f"평균 **{float(stats.get('averageRank', 0.0)):.1f}**등 | "
+        f"평균 **{float(stats.get('averageRank', 0.0)):.1f}**위 | "
         f"킬 **{float(stats.get('averageKills', 0.0)):.1f}** | "
         f"어시 **{float(stats.get('averageAssistants', 0.0)):.1f}**"
     )
@@ -180,7 +180,7 @@ def create_rank_layout(
             visual.TIER_COLOURS.get(icon, visual.TIER_COLOURS['0']),
         )
         container_items.append(ui.TextDisplay(
-            f"-# 최근 {len(recent)}게임 | 평균 {sum(places) / len(places):.1f}등 | RP {gain:+,}"
+            f"-# 최근 {len(recent)}게임 | 평균 {sum(places) / len(places):.1f}위 | RP {gain:+,}"
         ))
         if chart:
             url = visual.attach(view, 'rank.png', chart)

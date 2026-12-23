@@ -54,7 +54,7 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
     lines = [f"{tier} **{mmr:,}** RP" + (f" | {place}" if place else "")]
     detail = [season_name, f"{games:,}게임"]
     if games:
-        detail += [f"승률 {wins / games * 100:.0f}%", f"평균 {float(stats.get('averageRank', 0.0)):.1f}등"]
+        detail += [f"승률 {wins / games * 100:.0f}%", f"평균 {float(stats.get('averageRank', 0.0)):.1f}위"]
     lines.append("-# " + " | ".join(detail))
     most = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
     faces = [app_emojis.character(c.get('characterCode', 0)) or get_character_name(c.get('characterCode', 0)) for c in most]

@@ -3,10 +3,10 @@ labs가 매시 집계한 실험체 티어와 조합 기록. 랭크 경기 집계
 """
 import math
 import os
-import unicodedata
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from utils import labs_cut
+from utils.suggest import fold
 
 TIER = os.environ.get('LABS_TIER', '../_data/labs/er-tier/tier.json')
 DUOS = os.environ.get('LABS_DUOS', '../_data/labs/er-tier/duos.json')
@@ -55,11 +55,6 @@ class Mate(NamedTuple):
 
 
 _built: Dict[str, tuple] = {}
-
-
-def fold(text: str) -> str:
-    """띄어쓰기와 대소문자를 무시하고, 조합 중인 글자도 앞부분으로 찾게 자모로 풀어냄"""
-    return ''.join(unicodedata.normalize('NFKD', text).casefold().split())
 
 
 def _views(data: dict) -> List[dict]:

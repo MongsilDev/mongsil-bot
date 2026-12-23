@@ -143,20 +143,26 @@ class Card:
         return out.getvalue()
 
 
-def _paste_art(card: Card, data: bytes, height: float) -> None:
-    """글자 쪽과 잘린 오른쪽 끝은 페이드"""
+def _paste_art(card: Card, data: bytes, height: float, clear: float = 374, width: float = 120) -> None:
+    """글자가 끝나는 clear까지는 비우고, 잘린 오른쪽 끝은 페이드"""
     art = Image.open(io.BytesIO(data)).convert('RGBA')
     art = art.resize((px(400), round(art.height * px(400) / art.width)), Image.Resampling.LANCZOS)
     art = art.crop((0, px(46), art.width, px(46 + height)))
     left = W - 374
     fade = Image.new('L', (art.width, 1))
-    fade.putdata([round(255 * max(0, min(1, (x / SCALE - 28) / 120, (W - left - x / SCALE) / 60))) for x in range(art.width)])
+    fade.putdata([round(255 * max(0, min(1, (left + x / SCALE - clear) / width, (W - left - x / SCALE) / 60))) for x in range(art.width)])
     card.image.paste(art, (px(left), 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
 
 
 def _paste_tier(card: Card, icon: str, height: float) -> None:
     badge = Image.open(ROOT / f'web/static/tier/{icon}.png').convert('RGBA').resize((px(190), px(190)), Image.Resampling.LANCZOS)
     card.image.paste(badge, (px(W - PAD - 190), px((height - 190) / 2)), badge)
+
+
+def _brand(card: Card, bg: Tuple[int, int, int]) -> None:
+    """그림 위에서도 읽히게 바탕색을 깔고 적음"""
+    card.rounded(W - 34 - card.width(BRAND, 22, 'Medium'), 14, W - 14, 50, 10, bg)
+    card.text(W - 24, 40, BRAND, 22, mix(bg, INK, .75), 'Medium', 'r')
 
 
 def rank_card(nickname: str, tier: str, icon: str, mmr: int, line: str, ratio: Optional[float],
@@ -170,7 +176,7 @@ def rank_card(nickname: str, tier: str, icon: str, mmr: int, line: str, ratio: O
         _paste_art(card, art, top)
     else:
         _paste_tier(card, icon, top)
-    card.text(W - 24, 40, BRAND, 22, mix(bg, INK, .75), 'Medium', 'r')
+    _brand(card, bg)
     card.text(PAD, 58, nickname, 32, mix(bg, INK, .86), 'Medium', limit=440)
     card.text(PAD, 112, tier, 42, tint)
     width = card.text(PAD - 4, 204, f'{mmr:,}', 106, INK, 'ExtraBold')
@@ -202,17 +208,21 @@ def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str,
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
     soft, top = mix(bg, INK, .80), 362
     card = Card(664 if mates else top, bg)
+    gap, title_limit = 24, 370
+    cells = [max(card.width(name, 28, 'Medium'), card.width(value, 38)) for name, value in stats]
     if art:
-        _paste_art(card, art, top)
-    card.text(W - 24, 40, BRAND, 22, mix(bg, INK, .75), 'Medium', 'r')
-    card.text(PAD, 54, line, 30, soft, 'Medium', limit=440)
-    card.text(PAD, 120, title, 52, limit=400)
+        text = max(sum(cells) + gap * (len(cells) - 1), min(card.width(title, 52), title_limit), card.width(line, 28, 'Medium'))
+        _paste_art(card, art, top, max(374, PAD + text + 8), 80)
+    _brand(card, bg)
+    card.text(PAD, 54, line, 28, soft, 'Medium')
+    card.text(PAD, 120, title, 52, limit=title_limit)
     width = card.text(PAD - 4, 226, grade, 106, tint, 'ExtraBold')
     card.text(PAD + 8 + width, 226, '티어', 36)
     x = float(PAD)
-    for name, value in stats:
-        label = card.text(x, 282, name, 28, soft, 'Medium')
-        x += max(label, card.text(x, 328, value, 40)) + 32
+    for (name, value), cell in zip(stats, cells):
+        card.text(x, 282, name, 28, soft, 'Medium')
+        card.text(x, 328, value, 38)
+        x += cell + gap
     if mates:
         dim = mix(low, INK, .80)
         card.rect(0, top, W, 664, low)

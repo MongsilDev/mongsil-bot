@@ -29,7 +29,7 @@ def pick(text: str) -> Combo:
         raise NotFoundError(f"쓰지 않는 무기: {text}",
                             f"{known[0].name}의 랭크 기록은 {', '.join(c.weapon_name for c in known)}만 있습니다.")
     raise NotFoundError(f"실험체를 찾을 수 없습니다: {text}",
-                        f"'{discord.utils.escape_markdown(text)}' 실험체를 찾을 수 없습니다.\n목록에서 골라주세요.")
+                        f"'{discord.utils.escape_markdown(text)}' 실험체를 찾을 수 없습니다.\n목록에서 선택해주세요.")
 
 
 def head_line(combo: Combo) -> str:
@@ -54,10 +54,13 @@ class CharacterView(CooldownLayoutView):
     async def build(self) -> 'CharacterView':
         combo = self.combo
         mates, season = labs_tier.mates(combo)
-        art, *faces = await asyncio.gather(cards.character_art(combo.char),
+        art, *faces = await asyncio.gather(cards.labs_image(f'half/{combo.key}.v1'),
                                            *(cards.labs_image(f'char/{m.key}.v2') for m in mates))
         image = await cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), season,
                                    [(m.weapon_name, m.name, gain_text(m), face) for m, face in zip(mates, faces)], art)
+        # 그리는 동안 다른 무기를 눌렀으면 나중에 누른 쪽만 반영
+        if self.combo != combo:
+            return self
         self.clear_items()
         if image:
             alt = [combo.title, head_line(combo), f'{combo.grade} 티어', *(f'{k} {v}' for k, v in stat_items(combo)),
@@ -92,6 +95,8 @@ class CharacterView(CooldownLayoutView):
                 return
             self.combo = combo
             await self.build()
+            if self.combo != combo:
+                return
             await interaction.edit_original_response(view=self, attachments=visual.files_of(self))
         return callback
 

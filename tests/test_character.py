@@ -58,7 +58,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
 
     def test_find(self):
         for text, title in (('나딘', '석궁 나딘'), ('활 나딘', '활 나딘'), ('나딘 활', '활 나딘'), ('활나딘', '활 나딘'), ('리다이린', '쌍절곤 리 다이린'),
-                            ('마를렌', '양손검 데비&마를렌'), ('나디', '석궁 나딘')):
+                            ('마를렌', '양손검 데비&마를렌'), ('나디', '석궁 나딘'), ('낟', '석궁 나딘')):
             self.assertEqual(character.pick(text).title, title, text)
         self.assertEqual([c.title for c in labs_tier.search('나딘')], ['석궁 나딘', '활 나딘'])
 
@@ -69,8 +69,8 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(labs_tier.find('집계'))
 
     def test_errors(self):
-        for text, message in (('권총 나딘', '나딘의 랭크 기록은 석궁, 활만 있습니다.'), ('나둥', "'나둥' 실험체를 찾을 수 없습니다.\n목록에서 골라주세요."),
-                              ('마', "'마' 실험체를 찾을 수 없습니다.\n목록에서 골라주세요.")):
+        for text, message in (('권총 나딘', '나딘의 랭크 기록은 석궁, 활만 있습니다.'), ('나둥', "'나둥' 실험체를 찾을 수 없습니다.\n목록에서 선택해주세요."),
+                              ('마', "'마' 실험체를 찾을 수 없습니다.\n목록에서 선택해주세요.")):
             with self.assertRaises(errors.NotFoundError) as caught:
                 character.pick(text)
             self.assertEqual(caught.exception.user_message, message)
@@ -107,6 +107,18 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         await call
         self.assertEqual((view.combo.weapon_name, labels(view)[:2]), ('활', [('석궁', False), ('활', True)]))
         mine.edit_original_response.assert_awaited_once()
+        self.assertEqual(cards.labs_image.await_args_list[0].args, ('half/Nadine.v1',))
+
+    async def test_late_card_does_not_replace_newer_weapon(self):
+        view = character.CharacterView(character.pick('나딘'), 1)
+        bow = character.pick('활 나딘')
+
+        async def slow(*_args):
+            view.combo = bow
+            return b'x'
+        with mock.patch.object(cards, 'render', slow):
+            await view.build()
+        self.assertEqual(labels(view), [])
 
     async def test_suggest(self):
         cog = character.Character(mock.Mock())
