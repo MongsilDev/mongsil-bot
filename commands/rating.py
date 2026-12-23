@@ -127,7 +127,13 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
                 charts.append(('cut.png', chart))
 
     if ranked:
-        charts.append(('cut_spread.webp', await _spread(ranked, *(t[5] for t in tiers))))
+        by_rank = {r['rank']: int(r['mmr']) for r in ranked}
+        tops = [(f'{rank}위', f'{by_rank[rank]:,}') for rank in (1, 100, 500) if rank in by_rank]
+        spread = await _spread(ranked, tops, *(t[5] for t in tiers))
+        if spread:
+            charts.append(('cut_spread.webp', spread))
+        elif tops:
+            children.append(ui.TextDisplay(" | ".join(f"{rank} **{rp}**" for rank, rp in tops)))
     if children:
         view.add_item(ui.Container(*children, accent_colour=visual.colour('cut')))
     for name, data in charts:
@@ -152,11 +158,9 @@ async def _outlook_chart(sub: str, cuts: Sequence[cards.Cut], history, tiers, no
     return await cards.render(cards.cut_card, sub, cuts, rows, now) if rows else None
 
 
-async def _spread(ranked: List[Dict], eternity: Optional[int], demigod: Optional[int]) -> Optional[bytes]:
+async def _spread(ranked: List[Dict], tops: List[Tuple[str, str]], eternity: Optional[int], demigod: Optional[int]) -> Optional[bytes]:
     """상위 1,000명 RP 분포와 주요 순위 RP"""
-    by_rank = {r['rank']: int(r['mmr']) for r in ranked}
-    return await cards.render(cards.spread_card, [int(r['mmr']) for r in ranked[:1000]],
-                              [(f'{rank}위', f'{by_rank[rank]:,}') for rank in (1, 100, 500) if rank in by_rank],
+    return await cards.render(cards.spread_card, [int(r['mmr']) for r in ranked[:1000]], tops,
                               [(rp, name, visual.TIER_COLOURS[icon]) for rp, name, icon in
                                ((eternity, '이터니티', '10'), (demigod, '데미갓', '9')) if rp])
 
