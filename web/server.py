@@ -23,7 +23,7 @@ from aiohttp import web
 
 from commands.alerts import channel_ok, hour_label
 from commands.members import WELCOME_DEFAULT, WELCOME_MAX
-from utils import accounts, guild_settings, join_roles
+from utils import accounts, guild_settings, join_roles, result_feeds
 from utils.config import config
 from utils.errors import BotError
 from utils.emoji_zoom import schedule_webhook_removal
@@ -67,7 +67,7 @@ FALLBACK_TTL = 3600
 # 홈 화면 명령 목록의 묶음과 순서
 COMMAND_GROUPS = [
     ['랭크', '랭킹', '이터컷', '플탐', '실험체', '시즌', '동접', '대회'],
-    ['계정', '설정', '정보'],
+    ['계정', '결과알림', '설정', '정보'],
     ['강아지', '고양이'],
 ]
 COMMAND_ORDER = [name for group in COMMAND_GROUPS for name in group]
@@ -77,6 +77,7 @@ SCOPE_TYPES = (discord.TextChannel, discord.VoiceChannel, discord.ForumChannel)
 SCOPES = {
     'zoom_scope': ('zoom_mode', 'zoom_channels', ('all', 'only', 'except')),
     'command_scope': ('command_mode', 'command_channels', ('all', 'only')),
+    'result_scope': ('result_mode', 'result_channels', ('off', 'only')),
 }
 INVITE_DAYS = guild_settings.INVITE_DAYS
 SOURCES = {'discord': '디스코드', 'bot': '자동'}
@@ -920,6 +921,8 @@ async def server_detail(request: web.Request):
         zoom_blocked=zoom_blocked(guild, viewer),
         command_mode=guild_settings.get(guild.id, 'command_mode'),
         command_channels=set(guild_settings.get(guild.id, 'command_channels')),
+        result_mode=guild_settings.get(guild.id, 'result_mode'),
+        result_channels=set(guild_settings.get(guild.id, 'result_channels')),
         invite_days=guild_settings.get(guild.id, 'invite_days'),
         invite_options=INVITE_DAYS,
         can_invites=perms.manage_guild,
@@ -995,19 +998,24 @@ async def save_setting(request: web.Request):
             raise web.HTTPBadRequest()
         mode_key, list_key, modes = SCOPES[key]
         mode = value.get('mode')
-        valid = {c['id'] for g in channel_groups(guild, SCOPE_TYPES, member) for c in g['channels']}
+        types = discord.TextChannel if key == 'result_scope' else SCOPE_TYPES
+        valid = {c['id'] for g in channel_groups(guild, types, member) for c in g['channels']}
         # 요청자가 볼 수 없어 화면에 없던 채널은 저장된 값을 그대로 둠
-        hidden = {c['id'] for g in channel_groups(guild, SCOPE_TYPES) for c in g['channels']} - valid
+        hidden = {c['id'] for g in channel_groups(guild, types) for c in g['channels']} - valid
         kept = hidden & set(guild_settings.get(guild.id, list_key))
         ids = sorted({i for i in map(as_int, value.get('channels') or []) if i in valid} | kept)
         if mode not in modes:
             raise web.HTTPBadRequest()
-        if mode != 'all' and not ids:
+        if mode not in ('all', 'off') and not ids:
             return refuse("채널을 하나 이상 선택해주세요.", 400)
+        if key == 'result_scope' and mode == 'only':
+            for channel in map(guild.get_channel, sorted(set(ids) - set(guild_settings.result_channels(guild.id)) - kept)):
+                if missing := channel_ok(channel, True):
+                    return refuse(f"몽실봇에 #{channel.name} 채널의 {', '.join(missing)} 권한이 없습니다. 권한을 준 뒤 다시 선택해주세요.")
         changes = [(mode_key, mode), (list_key, ids)]
-        subject = '이모지 확대' if key == 'zoom_scope' else '명령어'
+        subject = {'zoom_scope': '이모지 확대', 'command_scope': '명령어', 'result_scope': '경기 결과'}[key]
         names = channel_names(guild, [i for i in ids if i in valid], len(kept))
-        text = f"{subject} 채널: " + {'all': "모든 채널", 'only': f"{names}만", 'except': f"{names} 제외"}[mode]
+        text = f"{subject} 채널: " + {'all': "모든 채널", 'off': "끔", 'only': names if key == 'result_scope' else f"{names}만", 'except': f"{names} 제외"}[mode]
     elif key == 'invite_days':
         days = as_int(value)
         if days not in INVITE_DAYS:
@@ -1063,6 +1071,8 @@ async def save_setting(request: web.Request):
     if not all(guild_settings.put(guild.id, k, v) for k, v in changes):
         return refuse("저장하지 못했습니다. 잠시 후 다시 시도해주세요.", 500)
     logger.info(f"대시보드 설정 변경: {guild.id} {text}")
+    if key == 'result_scope':
+        result_feeds.prune(guild.id)
     if key in guild_settings.MEMBER_KEYS and (cog := client.get_cog('Members')):
         cog.refresh(guild)
     return web.json_response({'ok': True, 'entry': record_change(request, guild, text)})

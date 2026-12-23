@@ -61,6 +61,10 @@ class APIError(BotError):
     """API 관련 예외"""
     pass
 
+class RateLimitError(APIError):
+    """요청 한도 초과"""
+    pass
+
 class ValidationError(BotError):
     """입력 검증 예외"""
     pass

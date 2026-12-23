@@ -10,7 +10,7 @@ import helpers  # noqa: F401
 import discord
 
 from commands import alerts, settings
-from utils import guild_settings
+from utils import guild_settings, result_feeds
 from utils.usage_db import db
 
 GUILD = 1
@@ -246,8 +246,9 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
                                permissions=discord.Permissions(manage_guild=manage),
                                response=SimpleNamespace(edit_message=mock.AsyncMock(), send_message=mock.AsyncMock()))
 
-    def modal(self, channels=(), hour='9', days='0'):
+    def modal(self, channels=(), hour='9', days='0', results=()):
         modal = settings.DetailsModal(self.view, self.guild)
+        modal.results._values = [SimpleNamespace(id=c, name=f'채널{c}') for c in results]
         modal.channels._values = [SimpleNamespace(id=c, name=f'채널{c}') for c in channels]
         modal.cut_hour._values = [hour]
         modal.invite_days._value = days
@@ -256,8 +257,8 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
     def test_components(self):
         guild_settings.put(GUILD, 'invite_days', 7)
         kinds = [row['component']['type'] for row in settings.DetailsModal(self.view, self.guild).to_components()]
-        self.assertEqual(kinds, [8, 3, 21])
-        radio = settings.DetailsModal(self.view, self.guild).to_components()[2]['component']
+        self.assertEqual(kinds, [8, 8, 3, 21])
+        radio = settings.DetailsModal(self.view, self.guild).to_components()[3]['component']
         self.assertEqual([o['label'] for o in radio['options'] if o.get('default')], ['7일 지난 링크'])
 
     async def test_saves_changes(self):
@@ -271,6 +272,25 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r['text'] for r in guild_settings.history(GUILD)][::-1],
                          ['명령어 채널: #채널300만', '매일 이터컷 시각: 오후 9시', '초대 링크 정리: 3일'])
         interaction.response.edit_message.assert_awaited_once()
+
+    @mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
+    async def test_result_channels(self):
+        guild_settings.put(GUILD, 'result_mode', 'only')
+        guild_settings.put(GUILD, 'result_channels', [301])
+        channel = self.channels[302] = helpers.FakeChannel(302, self.guild)
+        channel.perms = discord.Permissions(view_channel=True, send_messages=True)
+        interaction = self.interaction()
+        await self.modal(results=[300, 302]).on_submit(interaction)
+        self.assertIn('파일 첨부', helpers.text_of(interaction.response.send_message.await_args.kwargs['view']))
+        self.assertEqual(guild_settings.result_channels(GUILD), [301])
+        for channel_id in (300, 301):
+            result_feeds.put(GUILD, channel_id, 7, 'all')
+        await self.modal(results=[300]).on_submit(self.interaction())
+        self.assertEqual(guild_settings.result_channels(GUILD), [300, 301])
+        await self.modal().on_submit(self.interaction())
+        self.assertEqual(guild_settings.result_channels(GUILD), [301])
+        self.assertEqual((result_feeds.get(300, 7), result_feeds.get(301, 7)), (None, 'all'))
+        self.assertIn('**경기 결과** <#301>', helpers.text_of(settings.SettingsView(GUILD, 300)))
 
     async def test_empty_means_all_and_unchanged_not_logged(self):
         guild_settings.put(GUILD, 'command_mode', 'only')

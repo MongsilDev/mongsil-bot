@@ -39,6 +39,8 @@ DEFAULTS: Dict[str, Any] = {
     'zoom_channels': [],
     'command_mode': 'all',
     'command_channels': [],
+    'result_mode': 'off',
+    'result_channels': [],
     'invite_days': 0,
     'join_roles': [],
     'alert_news': 0,
@@ -154,3 +156,8 @@ def zoom_allowed(guild_id: int, channel_id: int) -> bool:
 def command_channels(guild_id: int) -> List[int]:
     """명령을 쓸 수 있는 채널. 비어 있으면 모든 채널"""
     return [] if get(guild_id, 'command_mode') == 'all' else get(guild_id, 'command_channels')
+
+
+def result_channels(guild_id: int) -> List[int]:
+    """경기 결과를 켠 채널. 비어 있으면 꺼짐"""
+    return get(guild_id, 'result_channels') if get(guild_id, 'result_mode') == 'only' else []

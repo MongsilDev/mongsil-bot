@@ -128,6 +128,7 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
   const radios = [...scope.querySelectorAll('input[type="radio"]')];
   const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
   const mode = () => radios.find((r) => r.checked).value;
+  const plain = (m) => m === 'all' || m === 'off';
   let saved = { mode: mode(), channels: chosen().join() };
 
   const refresh = () => {
@@ -156,7 +157,7 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
       const keep = saved.channels.split(',');
       for (const r of radios) r.checked = r.value === saved.mode;
       for (const b of boxes) b.checked = keep.includes(b.value);
-      picker.hidden = saved.mode === 'all';
+      picker.hidden = plain(saved.mode);
       showState(scope, failText(e), 'error');
     }
     busy = false;
@@ -166,9 +167,9 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
 
   for (const radio of radios) {
     radio.addEventListener('change', () => {
-      picker.hidden = mode() === 'all';
+      picker.hidden = plain(mode());
       refresh();
-      if (mode() === 'all' || chosen().length) commit();
+      if (plain(mode()) || chosen().length) commit();
       else showState(scope, '');
     });
   }

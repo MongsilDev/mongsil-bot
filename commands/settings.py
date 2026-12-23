@@ -15,7 +15,7 @@ from utils.logging_config import get_logger
 from utils.emoji_zoom import schedule_webhook_removal
 from commands.alerts import channel_ok, hour_label
 from commands.members import WELCOME_DEFAULT, WELCOME_MAX
-from utils import guild_settings, join_roles, usage_db, visual
+from utils import guild_settings, join_roles, result_feeds, usage_db, visual
 
 logger = get_logger('설정')
 
@@ -38,6 +38,10 @@ def scope_text(guild_id: int, prefix: str) -> str:
         return "모든 채널"
     where = ", ".join(f"<#{c}>" for c in channels[:3]) + (f" 외 {len(channels) - 3}개" if len(channels) > 3 else "")
     return f"{where}만" if mode == 'only' else f"{where} 제외"
+
+
+def result_text(guild_id: int) -> str:
+    return scope_text(guild_id, 'result').removesuffix('만') if guild_settings.result_channels(guild_id) else "꺼짐"
 
 
 class SettingsView(CooldownLayoutView):
@@ -64,6 +68,7 @@ class SettingsView(CooldownLayoutView):
         roles = guild_settings.get(gid, 'join_roles')
         container.add_item(ui.TextDisplay(
             f"**명령어 채널** {scope_text(gid, 'command')}\n"
+            f"**경기 결과** {result_text(gid)}\n"
             f"**초대 링크 정리** {f'{days}일 지난 링크 삭제' if days else '꺼짐'}\n"
             f"**입장 역할** {', '.join(f'<@&{r}>' for r in roles) if roles else '꺼짐'}"))
         container.add_item(ui.ActionRow(ui.RoleSelect(
@@ -201,6 +206,10 @@ class DetailsModal(ui.Modal):
             channel_types=SCOPE_TYPES, placeholder="모든 채널", min_values=0, max_values=25, required=False,
             default_values=[discord.SelectDefaultValue(id=c, type=discord.SelectDefaultValueType.channel)
                             for c in shown[:25]])
+        self.results = ui.ChannelSelect(
+            channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="끔", min_values=0, max_values=25,
+            required=False, default_values=[discord.SelectDefaultValue(id=c, type=discord.SelectDefaultValueType.channel)
+                                            for c in guild_settings.result_channels(gid) if guild.get_channel(c)][:25])
         cut_hour = guild_settings.get(gid, 'cut_hour')
         self.cut_hour = ui.Select(options=[discord.SelectOption(label=hour_label(h), value=str(h), default=h == cut_hour)
                                            for h in range(24)])
@@ -209,6 +218,7 @@ class DetailsModal(ui.Modal):
             discord.RadioGroupOption(label=f"{d}일 지난 링크" if d else "끔", value=str(d), default=d == days)
             for d in guild_settings.INVITE_DAYS])
         self.add_item(ui.Label(text="명령어 채널", component=self.channels))
+        self.add_item(ui.Label(text="경기 결과 채널", component=self.results))
         self.add_item(ui.Label(text="매일 이터컷 시각", component=self.cut_hour))
         self.add_item(ui.Label(text="초대 링크 정리", component=self.invite_days))
 
@@ -235,10 +245,24 @@ class DetailsModal(ui.Modal):
         else:
             # 모든 채널 모드에서 대시보드가 남긴 목록은 건드리지 않음
             mode, ids = old_mode, old_ids
+        old_results = guild_settings.result_channels(gid)
+        on = {c.id for c in self.results.values}
+        for channel in map(guild.get_channel, on - set(old_results)):
+            if not isinstance(channel, discord.TextChannel):
+                await view.refuse(interaction, "일반 채널이나 공지 채널을 선택해주세요.")
+                return
+            if missing := channel_ok(channel, True):
+                await view.refuse(interaction, f"몽실봇에 #{channel.name} 채널의 {', '.join(missing)} 권한이 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
+                return
+        unseen = {c for c in old_results if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel}
+        results = sorted(on | unseen | set([c for c in old_results if guild.get_channel(c)][25:]))
         hour = int(self.cut_hour.values[0])
         names = ", ".join(f"#{c.name}" for c in self.channels.values)
         changes = [
             ([('command_mode', mode), ('command_channels', ids)], f"명령어 채널: {f'{names}만' if mode == 'only' else '모든 채널'}"),
+            ([('result_mode', 'only' if results else 'off')] + ([('result_channels', results)] if results or old_results else []),
+             f"경기 결과 채널: {', '.join(f'#{c.name}' for c in self.results.values)}" if on
+             else "경기 결과 채널 변경" if results else "경기 결과 채널: 끔"),
             ([('cut_hour', hour)], f"매일 이터컷 시각: {hour_label(hour)}"),
             ([('invite_days', days)], f"초대 링크 정리: {days}일" if days else "초대 링크 정리: 끔"),
         ]
@@ -246,6 +270,7 @@ class DetailsModal(ui.Modal):
         if not all(guild_settings.put(gid, k, v) for pairs, _ in changed for k, v in pairs):
             await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
             return
+        result_feeds.prune(gid)
         for _, text in changed:
             guild_settings.log(gid, text, member.id, member.display_name, 'discord')
         view.build_layout()

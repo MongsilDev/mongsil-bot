@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from typing import Any, Optional, Dict, Tuple
 from collections import OrderedDict
 from .config import config
-from .errors import APIError, BotError, redact_secrets
+from .errors import APIError, BotError, RateLimitError, redact_secrets
 from .logging_config import get_logger
 
 logger = get_logger('api_client')
@@ -118,7 +118,7 @@ class OptimizedAPIClient:
                             except ValueError:
                                 retry_after = config.retry_delay
                             if attempt >= MAX_RETRIES or retry_after > MAX_RETRY_WAIT:
-                                raise APIError(
+                                raise RateLimitError(
                                     f"API Rate limit 초과 (재시도 {attempt}회, 대기 {retry_after}초)",
                                     "요청이 많아 조회하지 못했습니다.\n잠시 후 다시 시도해주세요."
                                 )

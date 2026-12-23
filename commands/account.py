@@ -9,7 +9,7 @@ from discord import app_commands, ui
 from discord.ext import commands
 
 from client import ERClient
-from utils import accounts, app_emojis, lookups, visual
+from utils import accounts, app_emojis, lookups, result_feeds, visual
 from utils.config import config
 from utils.errors import APIError, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, send_card, sent_message
@@ -109,6 +109,7 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
             await interaction.response.send_message(
                 view=create_error_layout("등록을 해제하지 못했습니다.\n잠시 후 다시 시도해주세요."), ephemeral=True)
             return
+        result_feeds.remove_user(interaction.user.id)
         await keep(interaction)
 
     async def confirm(interaction: discord.Interaction):
@@ -134,12 +135,12 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
     return view
 
 
-def prompt_view(client: ERClient, after: AfterRegister) -> ui.LayoutView:
+def prompt_view(client: ERClient, after: AfterRegister, text: str = "닉네임을 입력하거나 내 닉네임을 등록해주세요.") -> ui.LayoutView:
     view = CooldownLayoutView(timeout=config.view_timeout_interactive)
     register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
     register.callback = lambda i: i.response.send_modal(RegisterModal(client, after))
     view.add_item(ui.Container(
-        ui.TextDisplay("닉네임을 입력하거나 등록해주세요."),
+        ui.TextDisplay(text),
         ui.ActionRow(register),
         accent_colour=visual.colour('info'),
     ))
@@ -165,10 +166,13 @@ class RegisterModal(ui.Modal, title="닉네임 등록"):
                 view=create_error_layout(f"'{name}' 유저를 찾을 수 없습니다.\n닉네임을 다시 확인해주세요."), ephemeral=True)
             return
         name = current or name
+        before = accounts.get(interaction.user.id)
         if not accounts.save(interaction.user.id, uid, name):
             await interaction.followup.send(
                 view=create_error_layout("닉네임을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."), ephemeral=True)
             return
+        if before and before[0] != uid:
+            result_feeds.restart(interaction.user.id)
         card = await account_view(self.client, interaction.user.id)
         card.message = await interaction.edit_original_response(view=card)
         if self.after:

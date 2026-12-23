@@ -51,7 +51,8 @@ def save(user_id: int, uid: str, nickname: str) -> bool:
 def relink(user_id: int, uid: str) -> None:
     """계정 번호만 바뀐 경우. 등록 시각은 그대로 둠"""
     try:
-        db.execute("UPDATE accounts SET uid = ? WHERE user_id = ?", (uid, user_id))
+        # 결과 알림 중복 방지용으로 같은 계정을 등록한 다른 유저도 함께 변경
+        db.execute("UPDATE accounts SET uid = ? WHERE uid = (SELECT uid FROM accounts WHERE user_id = ?)", (uid, user_id))
     except sqlite3.Error as e:
         logger.warning(f"계정 번호 갱신 실패: {e}")
 

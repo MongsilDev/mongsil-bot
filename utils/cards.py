@@ -275,6 +275,26 @@ def recent_card(icon: str, start: int, games: Sequence[Tuple[int, int]],
     return card.bytes()
 
 
+def result_card(nickname: str, place: int, gain: int, played: str, tier: str, mmr: str, icon: str, art: Optional[bytes]) -> bytes:
+    """랭크 게임 한 번의 결과. 순위와 RP 증감에 따라 색을 바꾸지 않음"""
+    base = rgb(TIER_COLOURS.get(icon, TIER_COLOURS['0']))
+    bg, height = mix(BLACK, base, .20), 236
+    card = Card(height, bg)
+    if art:
+        _paste_art(card, art, height, max(374, PAD + min(card.width(played, LABEL), 440) + 8), 80)
+    else:
+        _paste_tier(card, icon, height)
+    _brand(card, bg)
+    card.text(PAD, 54, nickname, NAME, limit=440)
+    x = PAD - 2 + card.text(PAD - 2, 134, str(place), HERO, INK, 'ExtraBold') + 4
+    x += card.text(x, 134, '위', LABEL + 4) + 20
+    card.text(x, 134, f'{gain:+,} RP'.replace('-', '−') if gain else '0 RP', VALUE, weight='Bold')
+    card.text(PAD, 174, played, LABEL, mix(bg, INK, .86), limit=440)
+    x = PAD + (card.text(PAD, 208, tier, LABEL, mix(base, (255, 255, 255), .45)) + 12 if tier else 0)
+    card.text(x, 208, mmr, LABEL, mix(bg, INK, .75))
+    return card.bytes('WEBP')
+
+
 def _stats(card: Card, y: float, stats: Sequence[Tuple[str, str]], dim) -> None:
     """이름과 값을 같은 간격으로 한 줄에. 넘치면 값 글자 축소"""
     size, room = VALUE, W - PAD * 2

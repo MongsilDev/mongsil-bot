@@ -112,6 +112,7 @@ class ERClient(commands.Bot):
             "commands.character",
             "commands.account",
             "commands.alerts",
+            "commands.results",
             "commands.members",
             "commands.tournament",
         ]:
@@ -191,6 +192,9 @@ class ERClient(commands.Bot):
             return True
         channel = interaction.channel
         channel_id = channel.parent_id if isinstance(channel, discord.Thread) else interaction.channel_id
+        if interaction.data.get('name') == '결과알림':
+            # 관리자가 따로 켠 채널에서만 동작
+            return True
         allowed = guild_settings.command_channels(interaction.guild_id)
         # 지정한 채널이 모두 삭제된 서버에서는 제한하지 않음
         guild = self.get_guild(interaction.guild_id)

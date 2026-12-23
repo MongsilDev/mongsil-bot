@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_chart.html" import guild_icon, stat, trend, num %}
-{% macro scope(key, label, mode, chosen, modes) %}
+{% macro scope(key, label, mode, chosen, modes, groups) %}
 <fieldset class="scope" data-scope="{{ key }}">
   <legend class="visually-hidden">{{ label }}</legend>
   <div class="seg">
@@ -8,10 +8,10 @@
     <label><input type="radio" name="{{ key }}" value="{{ value }}"{% if value == mode %} checked{% endif %}><span>{{ text }}</span></label>
     {% endfor %}
   </div>
-  <div class="picker"{% if mode == 'all' %} hidden{% endif %}>
+  <div class="picker"{% if mode in ('all', 'off') %} hidden{% endif %}>
     <input class="picker-filter" type="search" placeholder="채널 이름 검색" aria-label="채널 이름 검색" autocomplete="off">
     <div class="picker-list">
-      {% for g in scope_channels %}
+      {% for g in groups %}
       <div class="picker-group">
         {% if g.name %}<p class="picker-cat">{{ g.name }}</p>{% endif %}
         {% for c in g.channels %}
@@ -64,7 +64,7 @@
           <p>커스텀 이모지 하나만 보낸 메시지를 큰 이미지로 바꿈</p>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="{{ 'true' if zoom_enabled else 'false' }}" aria-labelledby="zoom-label" data-url="/servers/{{ guild.id }}/emoji-zoom"{% if not can_webhook and not zoom_enabled %} disabled{% endif %}></button>
-        {{ scope('zoom_scope', '이모지 확대를 쓸 채널', zoom_mode, zoom_channels, [('all', '모든 채널'), ('only', '선택한 채널만'), ('except', '선택한 채널 제외')]) }}
+        {{ scope('zoom_scope', '이모지 확대를 쓸 채널', zoom_mode, zoom_channels, [('all', '모든 채널'), ('only', '선택한 채널만'), ('except', '선택한 채널 제외')], scope_channels) }}
         <ul class="perms" aria-label="필요한 봇 권한">
           {% for name, ok, use, required in permissions %}
           <li class="{{ 'ok' if ok else ('miss' if required else 'opt') }}" title="{{ use }}">
@@ -86,7 +86,16 @@
           <h3 id="command_scope-label">명령어 채널</h3>
           <p>서버 관리 권한이 있는 멤버는 어느 채널에서나 사용 가능</p>
         </div>
-        {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')]) }}
+        {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')], scope_channels) }}
+        <p class="save-state" role="status"></p>
+      </div>
+
+      <div class="setting" data-setting>
+        <div class="setting-text">
+          <h3 id="result_scope-label">경기 결과</h3>
+          <p>/결과알림을 켠 멤버의 랭크 게임 결과를 올릴 채널</p>
+        </div>
+        {{ scope('result_scope', '경기 결과를 올릴 채널', result_mode, result_channels, [('off', '끔'), ('only', '선택한 채널')], alert_channels) }}
         <p class="save-state" role="status"></p>
       </div>
     </div>

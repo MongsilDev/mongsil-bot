@@ -33,6 +33,7 @@ async def _build(client) -> bool:
     from utils.labs_tier import combos
     from commands.season import create_season_layout, fetch_patch_notes, get_ranked_season, get_season_info
     from commands.account import account_view
+    from commands.results import fetch_ranked, result_layout, tier_after
     from commands.settings import SettingsView
     from utils.animal_utils import fetch_animal_image
     from utils.tier_system import TierSystem
@@ -110,6 +111,11 @@ async def _build(client) -> bool:
             return {'input': '', 'html': f'<img class="dc-image" src="{src}" alt="{name} 사진" loading="lazy" decoding="async">'}
         return make
 
+    async def result():
+        uid = leader and await client.get_user_nickname(leader)
+        game = next(iter(await fetch_ranked(client, uid)), None) if uid else None
+        return game and {'input': '', 'html': render_view(await result_layout(leader, game, await tier_after(client, uid, game)))}
+
     async def account():
         # 등록하지 않은 유저가 보는 카드
         return {'input': '', 'html': render_view(await account_view(client, 0))}
@@ -129,7 +135,7 @@ async def _build(client) -> bool:
     # bser API 부담을 나누려고 순서대로 실행
     for name, make in [
         ('랭크', rank), ('랭킹', ranking), ('이터컷', rating), ('플탐', playtime), ('실험체', character), ('시즌', season_card),
-        ('동접', concurrent), ('대회', tournament), ('계정', account), ('정보', info), ('설정', settings),
+        ('동접', concurrent), ('대회', tournament), ('계정', account), ('결과알림', result), ('정보', info), ('설정', settings),
         ('강아지', animal('https://api.thedogapi.com/v1/images/search', '강아지')),
         ('고양이', animal('https://api.thecatapi.com/v1/images/search', '고양이')),
     ]:
