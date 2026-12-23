@@ -40,8 +40,8 @@ def stat_items(combo: Combo) -> List[tuple]:
     return [('평균 순위', f'{combo.place:.2f}위'), ('승률', f'{combo.win:.1f}%'), ('픽률', f'{combo.pick:.2f}%')]
 
 
-def gain_text(mate: Mate) -> str:
-    return f'{mate.gain:+.2f}위'
+def place_text(mate: Mate) -> str:
+    return f'평균 {mate.place:.2f}위'
 
 
 class CharacterView(CooldownLayoutView):
@@ -59,7 +59,7 @@ class CharacterView(CooldownLayoutView):
         image, below = await asyncio.gather(
             cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), combo.loadout, art),
             cards.render(cards.mates_card, combo.grade, season,
-                         [(m.weapon_name, m.name, gain_text(m), face) for m, face in zip(mates, faces)]) if mates else asyncio.sleep(0))
+                         [(m.weapon_name, m.name, place_text(m), face) for m, face in zip(mates, faces)]) if mates else asyncio.sleep(0))
         # 그리는 동안 다른 무기를 눌렀으면 나중에 누른 쪽만 반영
         if self.combo != combo:
             return self
@@ -74,7 +74,7 @@ class CharacterView(CooldownLayoutView):
                      ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어", *(f'{k} **{v}**' for k, v in (*stat_items(combo), *combo.loadout))]))]
             if mates:
                 items += [ui.Separator(), ui.TextDisplay("\n".join(
-                    [f"잘 맞는 실험체\n-# {season}", *(f'{m.weapon_name} {m.name} **{gain_text(m)}**' for m in mates)]))]
+                    [f"잘 맞는 실험체\n-# {season}", *(f'{m.weapon_name} {m.name} **{place_text(m)}**' for m in mates)]))]
             self.add_item(ui.Container(*items, accent_colour=discord.Colour(visual.GRADE_COLOURS.get(combo.grade, visual.GRADE_COLOURS['D']))))
         row = ui.ActionRow()
         weapons = labs_tier.weapons_of(combo.char)

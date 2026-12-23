@@ -280,7 +280,7 @@ async def create_season_layout(season_info: Optional[SeasonInfo], patches: Seque
         head = (str(left), "일 남음") if left else ("오늘 종료", "")
     stats = [("시작", _day(start)), ("종료", _day(end))]
     if coming := next((p for p in [*in_season, *guesses] if p.applied > now), None):
-        stats.append((f"다음 패치 {coming.version}", f"{coming.applied.month}월 {coming.applied.day}일" + (" 예상" if coming in guesses else "")))
+        stats.append((f"다음 패치 {coming.version}", _day(coming.applied) + (" 예상" if coming in guesses else "")))
     chart = await cards.render(cards.season_card, title, head, stats, start, end, now, [(p.applied, p.version) for p in in_season],
                                [(p.applied, p.version) for p in guesses])
     if chart:

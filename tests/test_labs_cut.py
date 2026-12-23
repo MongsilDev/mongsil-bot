@@ -97,12 +97,12 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
             view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
             self.assertEqual(sorted(visual.attached(view)), ['cut_outlook.webp', 'cut_spread.webp'])
             self.assertFalse([c for c in view.walk_children() if hasattr(c, 'content')])
-            self.assertEqual(cut.call_args.args[1][0], ('이터니티 300위', '10', '8,600', '', '8,610'))
+            self.assertEqual(cut.call_args.args[1][0], ('이터니티 300위', '10', '8,600', '', '8,610', '8,590~8,700'))
             self.assertEqual(spread.call_args.args[1], [('1위', '11,000'), ('100위', '10,703'), ('500위', '9,503')])
             cut.side_effect = spread.side_effect = ValueError
             view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
         text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
-        self.assertIn('종료 예상 **8,610**', text)
+        self.assertIn('종료 예상 **8,610** 8,590~8,700', text)
         self.assertIn('100위 **10,703**', text)
 
     def card_text(self):

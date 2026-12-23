@@ -82,7 +82,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
 
     def test_mates_only_clear_difference(self):
         mates, season = labs_tier.mates(labs_tier.find('나딘'))
-        self.assertEqual(([(m.name, m.gain) for m in mates], season), ([('동료1', .3), ('동료2', .25), ('동료0', .2)], '시즌 13'))
+        self.assertEqual(([(m.name, m.place) for m in mates], season), ([('동료1', 3.9), ('동료2', 4.0), ('동료0', 4.0)], '시즌 13'))
         self.assertEqual(labs_tier.mates(labs_tier.find('활 나딘'))[0], [])
 
     async def test_view(self):
@@ -95,7 +95,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(visual.attached(view), {})
         self.assertIn('핵심 특성 **흡혈마 90%** | 전술 스킬 **블링크 75%**', "\n".join(
             c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
-        self.assertIn('동료1 **+0.30위**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
+        self.assertIn('동료1 **평균 3.90위**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
 
     async def test_weapon_button(self):
         view = await character.CharacterView(character.pick('나딘'), 1).build()

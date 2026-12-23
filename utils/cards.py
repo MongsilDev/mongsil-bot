@@ -318,14 +318,14 @@ def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str,
 
 
 def mates_card(grade: str, season: str, mates: Sequence[Tuple[str, str, str, Optional[bytes]]]) -> bytes:
-    """mates는 무기, 이름, 순위 차이 문구, 얼굴 그림"""
+    """mates는 무기, 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
     base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
     low = mix(BLACK, base, .09)
     dim = mix(low, INK, .75)
     card = Card(124, low)
     card.text(PAD, 36, '잘 맞는 실험체', LABEL, dim)
     card.text(W - PAD, 36, season, LABEL, dim, align='r')
-    _people(card, 81, [(f'{weapon} {name}', gain, face) for weapon, name, gain, face in mates], mix(low, base, .25), dim, 'Bold')
+    _people(card, 81, [(f'{weapon} {name}', place, face) for weapon, name, place, face in mates], mix(low, base, .25), dim, 'Bold')
     return card.bytes()
 
 
@@ -462,12 +462,12 @@ def season_card(title: str, left_text: Tuple[str, str], stats: Sequence[Tuple[st
     return card.bytes()
 
 
-Cut = Tuple[str, str, str, str, str]
+Cut = Tuple[str, str, str, str, str, str]
 Outlook = Tuple[str, int, Sequence[Tuple[datetime, float]], Sequence[Tuple[datetime, float, float, float]]]
 
 
 def cut_card(sub: str, cuts: Sequence[Cut], rows: Sequence[Outlook], now: datetime) -> bytes:
-    """이터컷 기록과 시즌 종료까지의 예상. cuts는 이름, 아이콘, RP, 하루 증감, 종료 예상이고 비어 있으면 그래프만 그림.
+    """이터컷 기록과 시즌 종료까지의 예상. cuts는 이름, 아이콘, RP, 하루 증감, 종료 예상, 예상 범위이고 비어 있으면 그래프만 그림.
     rows는 이름, 색, 지금으로 끝나는 기록, 날마다 시각, 가운데, 낮은 값, 높은 값"""
     base = rgb(COLOURS['cut'])
     bg, low_bg = mix(BLACK, base, .20), mix(BLACK, base, .09)
@@ -475,20 +475,24 @@ def cut_card(sub: str, cuts: Sequence[Cut], rows: Sequence[Outlook], now: dateti
     top, bottom, left, right = head + 52, head + 226, 88, W - PAD
     card = Card(bottom + 40, bg)
     card.rect(0, head, W, bottom + 40, low_bg)
+    soft = mix(bg, INK, .75)
     if cuts:
         card.text(PAD, 44, '이터컷', NAME, weight='Bold')
-        card.text(W - PAD, 44, sub, LABEL, mix(bg, INK, .75), align='r')
-    for i, (name, icon, value, change, final) in enumerate(cuts):
+        card.text(W - PAD, 44, sub, LABEL, soft, align='r')
+    for i, (name, icon, value, change, final, span) in enumerate(cuts):
         x = PAD + i * (W - PAD * 2) / 2
         _paste_tier(card, icon, x - 5, 61, 34)
         card.text(x + 32, 84, name, VALUE)
-        width = card.text(x - 1, 130, value, HERO, weight='Bold')
-        card.text(x + 6 + width, 130, 'RP', VALUE)
-        at = x
-        for label, number in (('24시간', change), ('종료 예상', final)):
+        about, number = value.startswith('약 '), value.removeprefix('약 ')
+        at = x + (card.text(x, 130, '약', VALUE) + 6 if about else -1)
+        at += card.text(at, 130, number, HERO, weight='Bold') + 7
+        at += card.text(at, 130, 'RP', VALUE) + 14
+        for at, y, label, number in ((at, 130, '24시간', change), (x, 157, '종료 예상', final)):
             if number:
-                at += card.text(at, 157, label, LABEL, mix(bg, INK, .75)) + 6
-                at += card.text(at, 157, number, LABEL, weight='Bold') + 16
+                at += card.text(at, y, label, LABEL, soft) + 6
+                at += card.text(at, y, number, LABEL, weight='Bold') + 8
+        if span:
+            card.text(at, 157, span, LABEL, soft)
     first = min(past[0][0] for _, _, past, _ in rows)
     end = max(future[-1][0] for *_, future in rows)
     values = [v for _, _, past, _ in rows for _, v in past] + [v for *_, future in rows for f in future for v in f[2:]]

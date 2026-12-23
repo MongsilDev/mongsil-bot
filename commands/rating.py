@@ -78,19 +78,19 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         return "\n".join(lines)
 
     def figures(tier, icon, place, official, found, start, outlook) -> cards.Cut:
-        """이름, 아이콘, 컷, 하루 증감, 종료 예상"""
+        """이름, 아이콘, 컷, 하루 증감, 종료 예상, 예상 범위"""
         if not start:
-            return f"{tier} {place:,}위", icon, "", "", ""
+            return f"{tier} {place:,}위", icon, "", "", "", ""
         before = _day_ago(history, official + 2 if found else official)
         change = "" if not before else f"{start - before:+,}" if start != before else "0"
-        final = f"{round(max(outlook[-1][1], TierSystem.RANKED_GATE), -1):,.0f}" if outlook and season_end else ""
-        return f"{tier} {place:,}위", icon, f"{'약 ' if found and found[2] else ''}{start:,}", change, final
+        final, low, high = (f"{round(max(v, TierSystem.RANKED_GATE), -1):,.0f}" for v in outlook[-1][1:]) if outlook and season_end else ("",) * 3
+        return f"{tier} {place:,}위", icon, f"{'약 ' if found and found[2] else ''}{start:,}", change, final, f"{low}~{high}" if low != high else ""
 
-    def block(name, icon, value, change, final) -> str:
+    def block(name, icon, value, change, final, span) -> str:
         head = f"{app_emojis.tier(icon)} {name}".strip()
         if not value:
             return f"{head} 정보 없음"
-        return f"{head} **{value}** RP" + (f" `24시간 {change}`" if change else "") + (f"\n-# 종료 예상 **{final}**" if final else "")
+        return f"{head} **{value}** RP" + (f" `24시간 {change}`" if change else "") + (f"\n-# 종료 예상 **{final}** {span}".rstrip() if final else "")
 
     sub = [season_name, SERVER_NAMES[RANKING_SERVER]]
     if season_end:

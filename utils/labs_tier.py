@@ -52,7 +52,7 @@ class Mate(NamedTuple):
     key: str
     name: str
     weapon_name: str
-    gain: float
+    place: float
 
 
 _built: Dict[str, tuple] = {}
@@ -149,7 +149,8 @@ def mates(combo: Combo) -> Tuple[List[Mate], str]:
     who = data['who']
     me = next((i for i, w in enumerate(who) if (w['char'], w['weapon']) == (combo.char, combo.weapon)), None)
     found = []
-    for a, b, n, _, diff in data['duos']:
+    for a, b, n, place, diff in data['duos']:
         if me in (a, b) and n >= data['min'] and -diff > Z * PLACE_SD / math.sqrt(n + PAIR_K):
-            found.append((diff, b if a == me else a))
-    return [Mate(who[i]['key'], who[i]['name'], who[i]['weaponName'], -diff) for diff, i in sorted(found)[:MATES]], data['season']
+            found.append((diff, place, b if a == me else a))
+    best = sorted(sorted(found)[:MATES], key=lambda f: f[1])
+    return [Mate(who[i]['key'], who[i]['name'], who[i]['weaponName'], place) for _, place, i in best], data['season']

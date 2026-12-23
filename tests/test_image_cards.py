@@ -178,7 +178,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(cards, 'season_card', broken):
             fallback = text(await card(-30, 40, [note('13.1', -30), note('13.2', -10)]))
             self.assertIn('**40**일 남음', fallback)
-            self.assertIn(f'다음 패치 13.3 {coming.month}월 {coming.day}일 예상', fallback)
+            self.assertIn(f'다음 패치 13.3 {coming.month}월 {coming.day}일 오후 12시 예상', fallback)
             self.assertIn('**5**일 뒤 시작', text(await card(5, 90, [])))
             self.assertIn('**시즌 종료**', text(await card(-90, -1, [])))
         for start, end in ((5, 90), (-90, -1), (-90, 0)):
