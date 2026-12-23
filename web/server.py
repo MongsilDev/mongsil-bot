@@ -51,6 +51,9 @@ CALLBACK_GAP = 5.0
 _last_callback: dict[str, float] = {}
 # 디스코드가 토큰 교환에 429를 답하면 이 시각까지 아무 교환도 보내지 않음
 _callback_paused_until = 0.0
+# 429를 받기 전에 한꺼번에 보내는 교환 요청의 상한
+CALLBACK_MAX = 5
+_callbacks = 0
 SESSION_TTL = 7 * 86400
 GUILDS_TTL = 60
 GUILD_INFO_TTL = 300
@@ -527,7 +530,7 @@ def callback_key(ip: str) -> str:
 
 
 async def callback(request: web.Request):
-    global _callback_paused_until
+    global _callback_paused_until, _callbacks
     # labs도 같은 앱으로 로그인함. 브라우저가 redirect_uri를 떼면 디스코드가 첫 번째 등록 주소인 여기로 보내서 labs로 넘김
     if request.query.get('state', '').startswith('labs.'):
         raise web.HTTPFound(f"{config.labs_url}/auth/callback?" + urlencode({**request.query, 'via': 'bot'}))
@@ -539,7 +542,7 @@ async def callback(request: web.Request):
         return error_page(request, 400, "로그인하지 못했습니다", "처음 화면에서 다시 로그인해주세요.")
     ip = callback_key(request.headers.get('CF-Connecting-IP') or request.remote or '')
     now = time.monotonic()
-    if now < _callback_paused_until or now - _last_callback.get(ip, -CALLBACK_GAP) < CALLBACK_GAP:
+    if now < _callback_paused_until or _callbacks >= CALLBACK_MAX or now - _last_callback.get(ip, -CALLBACK_GAP) < CALLBACK_GAP:
         return error_page(request, 429, "로그인하지 못했습니다", "잠시 후 처음 화면에서 다시 로그인해주세요.")
     _last_callback[ip] = now
     if len(_last_callback) > 5000:
@@ -551,15 +554,19 @@ async def callback(request: web.Request):
         'redirect_uri': f"{base_url}/auth/callback",
     }
     auth = aiohttp.BasicAuth(str(client.application_id), client_secret)
-    async with http.post(f"{API}/oauth2/token", data=data, auth=auth) as r:
-        if r.status == 429:
-            wait = r.headers.get('Retry-After', '')
-            delay = min(float(wait), 3600) if re.fullmatch(r'\d{1,6}(\.\d+)?', wait) else CALLBACK_GAP
-            _callback_paused_until = max(_callback_paused_until, time.monotonic() + delay)
-        if r.status != 200:
-            logger.warning(f"OAuth 토큰 교환 실패: {r.status} {await r.text()}")
-            return error_page(request, 400, "로그인하지 못했습니다", "처음 화면에서 다시 로그인해주세요.")
-        token = await r.json()
+    _callbacks += 1
+    try:
+        async with http.post(f"{API}/oauth2/token", data=data, auth=auth) as r:
+            if r.status == 429:
+                wait = r.headers.get('Retry-After', '')
+                delay = min(float(wait), 3600) if re.fullmatch(r'\d{1,6}(\.\d+)?', wait) else CALLBACK_GAP
+                _callback_paused_until = max(_callback_paused_until, time.monotonic() + delay)
+            if r.status != 200:
+                logger.warning(f"OAuth 토큰 교환 실패: {r.status} {await r.text()}")
+                return error_page(request, 400, "로그인하지 못했습니다", "처음 화면에서 다시 로그인해주세요.")
+            token = await r.json()
+    finally:
+        _callbacks -= 1
 
     async with http.get(f"{API}/users/@me", headers={'Authorization': f"Bearer {token['access_token']}"}) as r:
         r.raise_for_status()
