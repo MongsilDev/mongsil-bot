@@ -41,7 +41,7 @@ def stat_items(combo: Combo) -> List[tuple]:
 
 
 def gain_text(mate: Mate) -> str:
-    return f'{mate.gain:.2f}위 높음'
+    return f'{mate.gain:+.2f}위'
 
 
 class CharacterView(CooldownLayoutView):
@@ -74,7 +74,7 @@ class CharacterView(CooldownLayoutView):
                      ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어", *(f'{k} **{v}**' for k, v in (*stat_items(combo), *combo.loadout))]))]
             if mates:
                 items += [ui.Separator(), ui.TextDisplay("\n".join(
-                    [f"같이하면 순위가 높은 실험체\n-# {season}", *(f'{m.weapon_name} {m.name} **{gain_text(m)}**' for m in mates)]))]
+                    [f"잘 맞는 실험체\n-# {season}", *(f'{m.weapon_name} {m.name} **{gain_text(m)}**' for m in mates)]))]
             self.add_item(ui.Container(*items, accent_colour=discord.Colour(visual.GRADE_COLOURS.get(combo.grade, visual.GRADE_COLOURS['D']))))
         row = ui.ActionRow()
         weapons = labs_tier.weapons_of(combo.char)
@@ -106,7 +106,7 @@ class Character(commands.Cog):
     def __init__(self, client: ERClient):
         self.client = client
 
-    @app_commands.command(name="실험체", description="실험체 티어와 승률, 같이하면 좋은 실험체")
+    @app_commands.command(name="실험체", description="실험체 랭크 티어와 잘 맞는 실험체")
     @app_commands.describe(실험체="예: 나딘, 활 나딘")
     @app_commands.checks.cooldown(3, 10)
     @handle_errors(user_message=FAILED)

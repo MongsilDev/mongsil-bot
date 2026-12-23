@@ -72,7 +72,7 @@ class SettingsView(CooldownLayoutView):
 
         container.add_item(ui.Separator())
         container.add_item(ui.TextDisplay("### 알림"))
-        for key, name, desc in guild_settings.ALERTS:
+        for key, name in guild_settings.ALERTS:
             if key in guild_settings.MEMBER_KEYS:
                 continue
             current = guild_settings.get(gid, key)
@@ -82,7 +82,7 @@ class SettingsView(CooldownLayoutView):
             here = bool(current) and current == self.channel_id
             button = ui.Button(style=discord.ButtonStyle.secondary,
                                label="끄기" if here else "이 채널로 받기", custom_id=f"alert:{key}")
-            container.add_item(ui.Section(ui.TextDisplay(f"**{name}** {where}" + (f"\n-# {desc}" if desc else "")), accessory=button))
+            container.add_item(ui.Section(ui.TextDisplay(f"**{name}** {where}"), accessory=button))
         members = "\n".join(f"**{name}** {f'<#{c}>' if (c := guild_settings.get(gid, key)) else '꺼짐'}"
                              for key, name in ((k, guild_settings.CHANNEL_NAMES[k]) for k in guild_settings.MEMBER_KEYS))
         container.add_item(ui.Section(ui.TextDisplay(members), accessory=ui.Button(

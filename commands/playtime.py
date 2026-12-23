@@ -217,7 +217,7 @@ def _compare(stats: PlayTimeStats, strong: str = '') -> str:
     diff = stats.total_seconds - stats.previous_seconds
     if abs(diff) < 60:
         return "이전 7일과 같음"
-    return f"이전 7일보다 {strong}{format_duration(abs(diff))}{strong} {'많음' if diff > 0 else '적음'}"
+    return f"이전 7일 대비 {strong}{'+' if diff > 0 else '−'}{format_duration(abs(diff))}{strong}"
 
 
 def _shown_minutes(stats: PlayTimeStats) -> int:

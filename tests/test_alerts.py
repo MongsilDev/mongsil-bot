@@ -43,7 +43,7 @@ class AlertRowsTest(unittest.TestCase):
         clear()
 
     def test_rows(self):
-        self.assertEqual([name for _, name, _ in guild_settings.ALERTS],
+        self.assertEqual([name for _, name in guild_settings.ALERTS],
                          ['새소식', '패치노트', 'E스포츠', '이벤트', '공식 방송', '개발 일지', '매일 이터컷', '멤버 입장', '멤버 퇴장'])
         self.assertNotIn('alert_maintenance', guild_settings.DEFAULTS)
 
@@ -216,7 +216,7 @@ class SettingsViewTest(unittest.IsolatedAsyncioTestCase):
         clear()
 
     async def test_component_count(self):
-        for n, (key, _, _) in enumerate(guild_settings.ALERTS):
+        for n, (key, _) in enumerate(guild_settings.ALERTS):
             guild_settings.put(GUILD, key, 100 + n)
         db.execute("INSERT INTO command_log (ts, guild_id, user_id, command, status) VALUES (?, ?, 1, '랭크', 'ok')",
                    (int(time.time()), GUILD))
@@ -225,7 +225,7 @@ class SettingsViewTest(unittest.IsolatedAsyncioTestCase):
         texts = helpers.text_of(view)
         self.assertIn('**새소식** <#100>', texts)
         self.assertNotIn('**새소식** <#100>\n-#', texts)
-        self.assertIn('-# 아시아1 이터니티와 데미갓 컷', texts)
+        self.assertIn('**매일 이터컷** <#106> 오전 9시\n**멤버 입장**', texts)
         self.assertIn('**멤버 퇴장** <#108>\n**환영 메시지** 꺼짐', texts)
 
 

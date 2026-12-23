@@ -198,10 +198,7 @@ async def create_concurrent_layout(current_count: int) -> ui.LayoutView:
     yesterday = concurrent_data.count_at(now - timedelta(hours=24))
     if yesterday:
         change = (current_count - yesterday) / yesterday * 100
-        if abs(change) < 0.05:
-            head += "\n-# 어제 이 시각과 같음"
-        else:
-            head += f"\n-# 어제 이 시각보다 **{abs(change):.1f}%** {'많음' if change > 0 else '적음'}"
+        head += f"\n-# 어제 같은 시각 대비 **{change:+.1f}%**".replace('-0.0', '+0.0')
     children = [ui.TextDisplay(head)]
 
     points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + [(now, current_count)]
@@ -209,16 +206,14 @@ async def create_concurrent_layout(current_count: int) -> ui.LayoutView:
     if len(points) >= 2:
         counts = [p for p in concurrent_data.data if p[0] >= points[0][0] and p[1] > 0] + [(now, current_count)]
         ends = [(name, pick(counts, key=lambda p: p[1])) for name, pick in (('최고', max), ('최저', min))]
-        children.append(ui.TextDisplay("-# 최근 7일 " + " | ".join(
+        children.append(ui.TextDisplay("-# 7일 " + " | ".join(
             f"{name} **{count:,}**명 {at.astimezone(visual.KST):%-m/%-d}" for name, (at, count) in ends)))
         span = (now - points[0][0]).total_seconds() / 3600
         chart = (await cards.render(cards.week_chart, points)
                  or visual.line_chart(points, visual.COLOURS['concurrent'], hours=span))
-    if chart:
-        url = visual.attach(view, 'concurrent.png', chart)
-        children.append(ui.MediaGallery(discord.MediaGalleryItem(url)))
-
     view.add_item(ui.Container(*children, accent_colour=visual.colour('concurrent')))
+    if chart:
+        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'concurrent.png', chart))))
 
     view.add_item(ui.ActionRow(
         ui.Button(style=discord.ButtonStyle.link, label="SteamDB",

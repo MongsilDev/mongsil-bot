@@ -101,6 +101,7 @@ async def create_rank_card(
     cuts: Tuple[Optional[int], Optional[int]] = (None, None),
     recent: Optional[List[Dict[str, Any]]] = None,
     client: Optional[ERClient] = None,
+    skins: Optional[Dict[int, int]] = None,
 ) -> Optional[ui.LayoutView]:
     """랭크 이미지 카드. 그리지 못하면 None"""
     mmr = int(stats.get('mmr', 0))
@@ -110,8 +111,8 @@ async def create_rank_card(
     line, ratio = (f"{goal[0]}까지 {goal[1]:,} RP", goal[2]) if goal else ('', None)
     icon = TierSystem.get_tier_icon(tier)
     most = most_played(stats)
-    art, *faces = await asyncio.gather(*([cards.character_art(most[0][0])] if most else [asyncio.sleep(0)]),
-                                       *(cards.character_face(code) for code, *_ in most))
+    art, *faces = await asyncio.gather(*([cards.character_art(most[0][0], (skins or {}).get(most[0][0]))] if most else [asyncio.sleep(0)]),
+                                       *(cards.character_face(code, (skins or {}).get(code)) for code, *_ in most))
     places, start_rp, _ = flow(recent) if recent else ([], 0, 0)
     images = {'rank.webp': cards.render(cards.rank_card, actual_nickname, " | ".join(filter(None, [season_name, place])), tier, icon, mmr,
                                         line, ratio, season_stats(stats), art)}
@@ -251,10 +252,11 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
         )
 
     try:
-        stats, user_rank, recent = await asyncio.gather(
+        stats, user_rank, recent, skins = await asyncio.gather(
             fetch_user_stats_solo(client, user_id, season_id),
             fetch_user_rank(client, user_id, season_id),
             fetch_recent_ranked(client, user_id, season_id),
+            cards.player_skins(nickname),
         )
     except NoRankedStatsError:
         view = await build_previous_view(client, nickname, user_id, season_id, buttons)
@@ -269,7 +271,7 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
         cuts = board_cuts(season_id)
 
     card = (nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
-    view = await create_rank_card(*card) or create_rank_layout(*card)
+    view = await create_rank_card(*card, skins) or create_rank_layout(*card)
     if isinstance(view, RankView):
         view.uid = user_id
     return view

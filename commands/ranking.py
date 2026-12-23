@@ -150,8 +150,6 @@ class PaginationView(CooldownLayoutView):
 
         start = (self.current_page - 1) * RANKS_PER_PAGE + 1
         sub = [self.season_name, f"{start}~{start + (len(users) or RANKS_PER_PAGE) - 1}위"]
-        if any(u.change is not None for u in users):
-            sub.append("변동은 24시간 전 기준")
         header = f"### {SERVER_NAMES[RANKING_SERVER]} 랭킹\n-# " + " | ".join(sub)
         if users and not any(u.games for u in users):
             header += "\n-# 유저별 전적을 불러오지 못했습니다."

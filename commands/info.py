@@ -116,7 +116,7 @@ def create_bot_info_layout(client: ERClient, guild: Optional[discord.Guild] = No
     joins, leaves = guild_changes()
     servers = f"서버 **{len(client.guilds):,}**개"
     if joins or leaves:
-        servers += f" | 최근 30일 추가 **{joins}**, 제거 **{leaves}**"
+        servers += f" | 30일 **+{joins}** **-{leaves}**"
     accounts_total = registered_count()
     if accounts_total:
         servers += f" | 닉네임 등록 **{accounts_total:,}**명"

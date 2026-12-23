@@ -278,16 +278,14 @@ async def create_season_layout(season_info: Optional[SeasonInfo], patches: Seque
         head = "시즌 종료"
     else:
         head = f"종료까지 **{left}**일" if left else "오늘 종료"
-        head += f" | {(now.date() - start.date()).days + 1}일째"
     lines = [f"### {title}", head, f"-# {_day(start)} ~ {_day(end)}"]
     if coming := next((p for p in [*in_season, *guesses] if p.applied > now), None):
-        lines.append(f"-# 다음 패치 {coming.version} | {_day(coming.applied)}" + (" 예상" if coming in guesses else ""))
-    children = [ui.TextDisplay("\n".join(lines))]
+        lines.append(f"-# 다음 패치 {coming.version} | {coming.applied.month}/{coming.applied.day}")
+    view.add_item(ui.Container(ui.TextDisplay("\n".join(lines)), accent_colour=visual.colour('season')))
     chart = await cards.render(cards.season_chart, start, end, now, [(p.applied, p.version) for p in in_season],
                                [(p.applied, p.version) for p in guesses])
     if chart:
-        children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'season.png', chart))))
-    view.add_item(ui.Container(*children, accent_colour=visual.colour('season')))
+        view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'season.png', chart))))
     view.add_item(ui.ActionRow(
         ui.Button(style=discord.ButtonStyle.link, label="공식 사이트", url="https://playeternalreturn.com/"),
         ui.Button(style=discord.ButtonStyle.link, label=f"{latest.version} 패치 노트" if latest else "패치 노트",

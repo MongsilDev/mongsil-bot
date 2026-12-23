@@ -94,7 +94,7 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         ranked = [{'nickname': f'p{i}', 'rank': i + 1, 'mmr': 11000 - i * 3} for i in range(1000)]
         view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
         text = '\n'.join(c.content for c in view.walk_children() if hasattr(c, 'content'))
-        self.assertIn('시즌 종료 예상 **8,610** RP (8,590~8,700)', text)
+        self.assertIn('종료 예상 **8,610**', text)
         self.assertIn('1위 **11,000** | 100위 **10,703** | 500위 **9,503**', text)
         self.assertEqual(sorted(visual.attached(view)), ['cut_outlook.png', 'cut_spread.png'])
 

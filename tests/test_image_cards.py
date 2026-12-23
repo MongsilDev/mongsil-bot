@@ -41,6 +41,21 @@ def broken(*_args):
     raise OSError('font')
 
 
+class SkinArtTest(unittest.IsolatedAsyncioTestCase):
+    async def test_base_picture_when_skin_is_missing(self):
+        with mock.patch.object(cards, 'labs_image', mock.AsyncMock(side_effect=lambda name: None if 'skin' in name else name.encode())):
+            self.assertEqual(await cards.character_art(90, 1090002), await cards.character_art(90))
+            self.assertEqual(await cards.character_face(90, 1090002), await cards.character_face(90))
+        with mock.patch.object(cards, 'labs_image', mock.AsyncMock(side_effect=lambda name: name.encode())):
+            self.assertEqual(await cards.character_art(90, 1090002), b'skin-half/1090002.v1')
+            self.assertEqual(await cards.character_face(90, 1090002), b'skin/1090002.v2')
+
+    async def test_labs_silent(self):
+        with mock.patch.dict('os.environ', LABS_BOT_TOKEN='t'), \
+             mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(side_effect=aiohttp.ClientError)):
+            self.assertEqual(await cards.player_skins('Foo'), {})
+
+
 class ImageCardTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         for patch in (mock.patch.object(cards, 'character_art', mock.AsyncMock(return_value=None)),
@@ -64,10 +79,16 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
         self.assertEqual((view.uid, view.nickname, text(view)), ('u1', 'Foo', ''))
         self.assertIsNone(gallery(view).description)
-        self.assertEqual(sizes(view), {'rank.webp': (1080, 660), 'recent.webp': (1080, 684)})
-        cards.character_art.assert_awaited_once_with(90)
+        self.assertEqual(sizes(view), {'rank.webp': (1080, 666), 'recent.webp': (1080, 684)})
+        cards.character_art.assert_awaited_once_with(90, None)
         self.assertEqual(top.call_args.args[7], [('게임', '412'), ('승률', '13%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
         self.assertEqual([m[1:3] for m in below.call_args.args[3]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
+
+    async def test_most_used_skin(self):
+        with mock.patch.object(cards, 'player_skins', mock.AsyncMock(return_value={90: 1090002})):
+            await self.rank()
+        cards.character_art.assert_awaited_once_with(90, 1090002)
+        self.assertEqual([c.args for c in cards.character_face.await_args_list], [(90, 1090002), (21, None)])
 
     async def test_rank_without_recent_games(self):
         with mock.patch.object(sys.modules[__name__], 'RECENT', []):
@@ -108,7 +129,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         for name in ('playtime_card', 'hours_card'):
             with mock.patch.object(cards, name, broken):
                 view = await playtime.create_playtime_card(self.stats())
-            self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일보다 **1시간 40분** 많음 | 8게임', text(view))
+            self.assertIn('# 2시간 30분\n-# 최근 7일 | 이전 7일 대비 **+1시간 40분** | 8게임', text(view))
             self.assertIn('하루 평균 **21분** | 게임당 **19분**', text(view))
 
     async def test_playtime_total_and_average_agree(self):
@@ -136,7 +157,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('# 6,000명', text(view))
         self.assertIn('최고 **6,000**명', text(view))
         self.assertIn('최저 **5,001**명', text(view))
-        self.assertEqual(sizes(view), {'concurrent.png': (1080, 525)})
+        self.assertEqual(sizes(view), {'concurrent.png': (1080, 486)})
         self.assertEqual(Image.open(io.BytesIO(visual.attached(fallback)['concurrent.png'])).size, (720, 260))
         self.assertEqual(visual.attached(alone), {})
 
@@ -147,8 +168,8 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
             season.SeasonInfo(43, now + timedelta(days=start), now + timedelta(days=end), '정규 시즌 13'), notes)
         view = await card(-30, 40, [note('13.1', -30), note('13.2', -10)])
         coming = now + timedelta(days=4)
-        self.assertIn('종료까지 **40**일 | 31일째', text(view))
-        self.assertIn(f'다음 패치 13.3 | {coming.month}월 {coming.day}일 오후 12시 예상', text(view))
+        self.assertIn('종료까지 **40**일', text(view))
+        self.assertIn(f'다음 패치 13.3 | {coming.month}/{coming.day}', text(view))
         self.assertEqual(sizes(view), {'season.png': (1080, 252)})
         self.assertIn('시작까지 **5**일', text(await card(5, 90, [])))
         self.assertIn('시즌 종료', text(await card(-90, -1, [])))
@@ -157,7 +178,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())
-        self.assertIn('width="1080" height="660"', html)
+        self.assertIn('width="1080" height="666"', html)
 
 
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):

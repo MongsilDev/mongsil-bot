@@ -816,7 +816,7 @@ def change_entry(row) -> dict:
 
 def alert_rows(guild: discord.Guild, viewer: discord.Member | None = None) -> list[dict]:
     rows = []
-    for key, name, desc in guild_settings.ALERTS + [('welcome_channel', guild_settings.CHANNEL_NAMES['welcome_channel'], '')]:
+    for key, name in guild_settings.ALERTS + [('welcome_channel', guild_settings.CHANNEL_NAMES['welcome_channel'])]:
         cid = guild_settings.get(guild.id, key)
         channel = guild.get_channel(cid) if cid else None
         problem = None
@@ -833,7 +833,7 @@ def alert_rows(guild: discord.Guild, viewer: discord.Member | None = None) -> li
         missing = bool(cid) and not (isinstance(channel, discord.TextChannel) and channel.permissions_for(guild.me).view_channel)
         if isinstance(channel, discord.TextChannel) and viewer and not channel.permissions_for(viewer).view_channel:
             problem, missing = None, True
-        rows.append({'key': key, 'name': name, 'desc': desc, 'channel': cid, 'problem': problem, 'missing': missing})
+        rows.append({'key': key, 'name': name, 'channel': cid, 'problem': problem, 'missing': missing})
     return rows
 
 

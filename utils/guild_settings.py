@@ -66,13 +66,13 @@ NEWS = [
     ('alert_dev', 'dev', '개발 일지'),
 ]
 
-# 설정 키, 이름, 설명
-ALERTS = [(key, name, '') for key, _, name in NEWS] + [
-    ('alert_cut', '매일 이터컷', '아시아1 이터니티와 데미갓 컷'),
-    ('alert_join', '멤버 입장', ''),
-    ('alert_leave', '멤버 퇴장', ''),
+# 설정 키, 이름
+ALERTS = [(key, name) for key, _, name in NEWS] + [
+    ('alert_cut', '매일 이터컷'),
+    ('alert_join', '멤버 입장'),
+    ('alert_leave', '멤버 퇴장'),
 ]
-ALERT_NAMES = {key: name for key, name, _ in ALERTS}
+ALERT_NAMES = {key: name for key, name in ALERTS}
 # /설정 카드는 컴포넌트 40개 제한 때문에 입퇴장을 모달 하나로 묶음
 MEMBER_KEYS = ('alert_join', 'alert_leave', 'welcome_channel')
 CHANNEL_NAMES = {**ALERT_NAMES, 'welcome_channel': '환영 메시지'}

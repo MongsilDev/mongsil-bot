@@ -86,10 +86,7 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         if before:
             text += f" `24시간 {start - before:+,}`" if start != before else " `24시간 0`"
         if outlook and season_end:
-            middle, low, high = (round(max(v, TierSystem.RANKED_GATE), -1) for v in outlook[-1][1:])
-            text += f"\n-# 시즌 종료 예상 **{middle:,.0f}** RP ({low:,.0f}~{high:,.0f})"
-        if not found and start > TierSystem.RANKED_GATE:
-            text += "\n-# 휴면 계정을 확인하는 중이라 순위표 값을 표시합니다."
+            text += f"\n-# 종료 예상 **{round(max(outlook[-1][1], TierSystem.RANKED_GATE), -1):,.0f}**"
         return text
 
     sub = [season_name, SERVER_NAMES[RANKING_SERVER]]
@@ -97,7 +94,7 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         season_end = season_end.astimezone(rank_history.KST)
         days = (season_end.date() - datetime.now(rank_history.KST).date()).days
         if days >= 0:
-            sub.append(f"시즌 종료 D-{days}" if days else "시즌 종료 D-day")
+            sub[0] += f" D-{days}" if days else " D-day"
     sub.append(datetime.fromtimestamp(data.get('updatedAt', 0), rank_history.KST).strftime('%H')+':00 기준')
     children = [
         ui.TextDisplay("### 이터컷\n-# " + " | ".join(sub)),
@@ -105,19 +102,12 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         ui.TextDisplay("\n".join(race_block(t[1]) if race and t[0] == '이터니티' else block(*t) for t in tiers)),
     ]
 
+    charts: List[Tuple[str, Optional[bytes]]] = []
     chart = await _outlook_chart(history, tiers, now) if season_end else None
     if chart:
-        children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut_outlook.png', chart))))
-    notes = []
-    applied = ["컷은 휴면 강등"] if any(t[4] for t in tiers) else []
-    if chart:
-        applied.append("예상은 막판 RP 상승")
-    if applied:
-        notes.append(", ".join(applied) + "을 반영했습니다.")
-    if data.get('source') == 'global':
-        notes.append("통합 순위표의 아시아1 계정으로 계산했습니다.")
+        charts.append(('cut_outlook.png', chart))
     if labs_cut.stale(data):
-        notes.append("자료 갱신이 늦어지고 있습니다.")
+        children.append(ui.TextDisplay("-# 자료 갱신이 늦어지고 있습니다."))
     if not chart:
         week_ago = time.time() - 7 * 86400
         recent = [h for h in history if h[0] >= week_ago]
@@ -128,13 +118,16 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
                 ([(stamp(h[0]), h[2]) for h in recent], visual.TIER_COLOURS['9']),
             ], hours=168 if recent[-1][0] - recent[0][0] > 2 * 86400 else 24, legend=('이터니티', '데미갓'))
             if chart:
-                children.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut.png', chart))))
+                charts.append(('cut.png', chart))
 
-    if notes:
-        children.append(ui.TextDisplay("\n".join(f"-# {n}" for n in notes)))
     if ranked:
-        children += [ui.Separator(), *await _spread(view, ranked, *(t[5] for t in tiers))]
+        text, chart = await _spread(ranked, *(t[5] for t in tiers))
+        children += [ui.Separator(), ui.TextDisplay(text)]
+        charts.append(('cut_spread.png', chart))
     view.add_item(ui.Container(*children, accent_colour=visual.colour('cut')))
+    for name, data in charts:
+        if data:
+            view.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, name, data))))
     labs = ui.Button(style=discord.ButtonStyle.link, label="Labs 이터컷 예측", url=f"{config.labs_url}/er/cut")
     if isinstance(view, RatingView):
         view.add_item(ui.ActionRow(view.compare_button, labs))
@@ -154,20 +147,14 @@ async def _outlook_chart(history, tiers, now: datetime) -> Optional[bytes]:
     return await cards.render(cards.cut_chart, rows, now) if rows else None
 
 
-async def _spread(view: ui.LayoutView, ranked: List[Dict], eternity: Optional[int], demigod: Optional[int]) -> List[ui.Item]:
+async def _spread(ranked: List[Dict], eternity: Optional[int], demigod: Optional[int]) -> Tuple[str, Optional[bytes]]:
     """상위 1,000명 RP 분포와 주요 순위 RP"""
     by_rank = {r['rank']: int(r['mmr']) for r in ranked}
-    lines = ["**상위 1,000명 RP**", " | ".join(f"{rank}위 **{by_rank[rank]:,}**" for rank in (1, 100, 500) if rank in by_rank)]
-    if eternity:
-        near = [int(r['mmr']) - eternity for r in ranked]
-        lines.append(f"-# 이터니티 컷에서 50 RP 안쪽: 위 {sum(0 <= g < 50 for g in near)}명, 아래 {sum(-50 <= g < 0 for g in near)}명")
-    items: List[ui.Item] = [ui.TextDisplay("\n".join(filter(None, lines)))]
+    tops = " | ".join(f"{rank}위 **{by_rank[rank]:,}**" for rank in (1, 100, 500) if rank in by_rank)
     chart = await cards.render(cards.spread_chart, [int(r['mmr']) for r in ranked[:1000]],
                                [(rp, name, visual.TIER_COLOURS[icon]) for rp, name, icon in
                                 ((eternity, '이터니티', '10'), (demigod, '데미갓', '9')) if rp])
-    if chart:
-        items.append(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(view, 'cut_spread.png', chart))))
-    return items
+    return tops, chart
 
 
 class RatingView(CooldownLayoutView):

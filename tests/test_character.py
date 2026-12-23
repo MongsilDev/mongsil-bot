@@ -89,13 +89,13 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         view = await character.CharacterView(character.pick('나딘'), 1).build()
         self.assertEqual(labels(view), [('석궁', True), ('활', False), ('Labs 티어', False)])
         self.assertIn('/er/tier/nadine-crossbow', [b.url for b in view.walk_children() if isinstance(b, discord.ui.Button)][-1])
-        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(1080, 672), (1080, 447)])
+        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(1080, 636), (1080, 438)])
         with mock.patch.object(cards, 'render', mock.AsyncMock(return_value=None)):
             await view.build()
         self.assertEqual(visual.attached(view), {})
         self.assertIn('핵심 특성 **흡혈마 90%** | 전술 스킬 **블링크 75%**', "\n".join(
             c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
-        self.assertIn('동료1 **0.30위 높음**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
+        self.assertIn('동료1 **+0.30위**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
 
     async def test_weapon_button(self):
         view = await character.CharacterView(character.pick('나딘'), 1).build()

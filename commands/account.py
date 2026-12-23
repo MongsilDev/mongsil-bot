@@ -69,8 +69,7 @@ async def account_view(client: ERClient, user_id: int) -> ui.LayoutView:
         register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
         register.callback = lambda i: i.response.send_modal(RegisterModal(client))
         view.add_item(ui.Container(
-            ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다.\n"
-                           "-# 등록하면 /랭크와 /플탐에 닉네임이 필요 없습니다.\n-# /랭킹의 이 서버 순위에도 표시됩니다."),
+            ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다."),
             ui.ActionRow(register),
             accent_colour=visual.colour('info'),
         ))
@@ -128,7 +127,7 @@ def prompt_view(client: ERClient, after: AfterRegister) -> ui.LayoutView:
     register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
     register.callback = lambda i: i.response.send_modal(RegisterModal(client, after))
     view.add_item(ui.Container(
-        ui.TextDisplay("명령어에 닉네임을 함께 입력해주세요.\n등록하면 다음부터 생략할 수 있습니다."),
+        ui.TextDisplay("닉네임을 입력하거나 등록해주세요."),
         ui.ActionRow(register),
         accent_colour=visual.colour('info'),
     ))
