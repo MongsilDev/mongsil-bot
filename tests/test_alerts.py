@@ -225,8 +225,72 @@ class SettingsViewTest(unittest.IsolatedAsyncioTestCase):
         texts = helpers.text_of(view)
         self.assertIn('**새소식** <#100>', texts)
         self.assertNotIn('**새소식** <#100>\n-#', texts)
-        self.assertIn('**매일 이터컷** <#106> 오전 9시\n**멤버 입장**', texts)
+        self.assertIn('**매일 이터컷** <#106> 오전 9시', texts)
+        self.assertNotIn('-# 꺼짐', texts)
         self.assertIn('**멤버 퇴장** <#108>\n**환영 메시지** 꺼짐', texts)
+
+
+@mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
+class AlertSelectTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        clear()
+        db.execute("DELETE FROM settings_log")
+        self.guild = helpers.FakeGuild(GUILD)
+        self.channel = helpers.FakeChannel(100, self.guild)
+        guild_settings.put(GUILD, 'alert_news', 100)
+        guild_settings.put(GUILD, 'alert_patch', 200)
+        self.view = settings.SettingsView(GUILD, 100)
+
+    async def pick(self, *keys, channel=None):
+        interaction = SimpleNamespace(
+            guild=self.guild, channel=channel or self.channel, data={'custom_id': 'alerts', 'values': list(keys)},
+            user=SimpleNamespace(id=7, display_name='관리자'), permissions=discord.Permissions(manage_guild=True),
+            response=SimpleNamespace(edit_message=mock.AsyncMock(), send_message=mock.AsyncMock(), defer=mock.AsyncMock()),
+            followup=SimpleNamespace(send=mock.AsyncMock()))
+        with mock.patch.object(settings.CooldownLayoutView, 'interaction_check', mock.AsyncMock(return_value=True)):
+            await self.view.interaction_check(interaction)
+        return interaction
+
+    def stored(self):
+        return {key: c for key, _ in settings.CHANNEL_ALERTS if (c := guild_settings.get(GUILD, key))}
+
+    def logs(self):
+        return [r['text'] for r in guild_settings.history(GUILD)]
+
+    def defaults(self):
+        select = next(c for c in self.view.walk_children() if getattr(c, 'custom_id', None) == 'alerts')
+        return [o.value for o in select.options if o.default]
+
+    async def test_other_channel_alert_stays(self):
+        self.assertEqual(self.defaults(), ['alert_news'])
+        await self.pick('alert_news', 'alert_event')
+        self.assertEqual(self.stored(), {'alert_news': 100, 'alert_patch': 200, 'alert_event': 100})
+        await self.pick()
+        self.assertEqual(self.stored(), {'alert_patch': 200})
+        self.assertEqual(sorted(self.logs()), ['새소식 알림: 끔', '이벤트 알림: #채널100', '이벤트 알림: 끔'])
+
+    async def test_picking_other_channel_alert_moves_it(self):
+        await self.pick('alert_news', 'alert_patch')
+        self.assertEqual(self.stored(), {'alert_news': 100, 'alert_patch': 100})
+
+    async def test_change_made_elsewhere_after_opening_stays(self):
+        guild_settings.put(GUILD, 'alert_news', 300)
+        guild_settings.put(GUILD, 'alert_dev', 100)
+        await self.pick('alert_news', 'alert_event')
+        self.assertEqual(self.stored(), {'alert_news': 300, 'alert_patch': 200, 'alert_event': 100, 'alert_dev': 100})
+        self.assertEqual(self.defaults(), ['alert_event', 'alert_dev'])
+
+    async def test_missing_permission_changes_nothing(self):
+        self.channel.perms = discord.Permissions(view_channel=True, send_messages=True)
+        interaction = await self.pick('alert_event', 'alert_cut')
+        self.assertEqual(self.stored(), {'alert_news': 100, 'alert_patch': 200})
+        self.assertIn('파일 첨부', helpers.text_of(interaction.followup.send.await_args.kwargs['view']))
+        self.assertEqual(self.logs(), [])
+
+    async def test_unsupported_channel(self):
+        interaction = await self.pick('alert_news', 'alert_event', channel=SimpleNamespace(id=100))
+        self.assertEqual(self.stored(), {'alert_news': 100, 'alert_patch': 200})
+        interaction.followup.send.assert_awaited_once()
 
 
 class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
@@ -246,31 +310,29 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
                                permissions=discord.Permissions(manage_guild=manage),
                                response=SimpleNamespace(edit_message=mock.AsyncMock(), send_message=mock.AsyncMock()))
 
-    def modal(self, channels=(), hour='9', days='0', results=()):
+    def modal(self, channels=(), days='0', results=()):
         modal = settings.DetailsModal(self.view, self.guild)
         modal.results._values = [SimpleNamespace(id=c, name=f'채널{c}') for c in results]
         modal.channels._values = [SimpleNamespace(id=c, name=f'채널{c}') for c in channels]
-        modal.cut_hour._values = [hour]
         modal.invite_days._value = days
         return modal
 
     def test_components(self):
         guild_settings.put(GUILD, 'invite_days', 7)
         kinds = [row['component']['type'] for row in settings.DetailsModal(self.view, self.guild).to_components()]
-        self.assertEqual(kinds, [8, 8, 3, 21])
-        radio = settings.DetailsModal(self.view, self.guild).to_components()[3]['component']
+        self.assertEqual(kinds, [8, 8, 21])
+        radio = settings.DetailsModal(self.view, self.guild).to_components()[2]['component']
         self.assertEqual([o['label'] for o in radio['options'] if o.get('default')], ['7일 지난 링크'])
 
     async def test_saves_changes(self):
         guild_settings.put(GUILD, 'command_mode', 'only')
         guild_settings.put(GUILD, 'command_channels', [301])
         interaction = self.interaction()
-        await self.modal(channels=[300], hour='21', days='3').on_submit(interaction)
+        await self.modal(channels=[300], days='3').on_submit(interaction)
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300, 301])
-        self.assertEqual(guild_settings.get(GUILD, 'cut_hour'), 21)
         self.assertEqual(guild_settings.get(GUILD, 'invite_days'), 3)
         self.assertEqual([r['text'] for r in guild_settings.history(GUILD)][::-1],
-                         ['명령어 채널: #채널300만', '매일 이터컷 시각: 오후 9시', '초대 링크 정리: 3일'])
+                         ['명령어 채널: #채널300만', '초대 링크 정리: 3일'])
         interaction.response.edit_message.assert_awaited_once()
 
     @mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
@@ -312,15 +374,25 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
     async def test_unchanged_invite_days_allowed_without_bot_permission(self):
         guild_settings.put(GUILD, 'invite_days', 7)
         self.guild.me.guild_permissions = discord.Permissions.none()
-        await self.modal(hour='21', days='7').on_submit(self.interaction())
+        await self.modal(channels=[300], days='7').on_submit(self.interaction())
+        self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300])
+
+    async def test_cut_hour(self):
+        modal = settings.CutHourModal(self.view, self.guild)
+        modal.hour._values = ['21']
+        await modal.on_submit(self.interaction(manage=False))
+        self.assertEqual(guild_settings.get(GUILD, 'cut_hour'), 9)
+        for _ in range(2):
+            await modal.on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'cut_hour'), 21)
+        self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['매일 이터컷 시각: 오후 9시'])
 
     async def test_all_mode_keeps_dashboard_list(self):
         guild_settings.put(GUILD, 'command_mode', 'all')
         guild_settings.put(GUILD, 'command_channels', [300])
-        await self.modal(hour='21').on_submit(self.interaction())
+        await self.modal(days='3').on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), [300])
-        self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['매일 이터컷 시각: 오후 9시'])
+        self.assertEqual([r['text'] for r in guild_settings.history(GUILD)], ['초대 링크 정리: 3일'])
 
     async def test_all_mode_hidden_list_not_merged(self):
         guild_settings.put(GUILD, 'command_mode', 'all')
@@ -336,7 +408,6 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         modal = settings.DetailsModal(self.view, self.guild)
         self.assertEqual(len(modal.to_components()[0]['component']['default_values']), 25)
         modal.channels._values = [SimpleNamespace(id=c, name=f'채널{c}') for c in many[:25]]
-        modal.cut_hour._values = ['9']
         modal.invite_days._value = '0'
         await modal.on_submit(self.interaction())
         self.assertEqual(guild_settings.get(GUILD, 'command_channels'), many)

@@ -44,6 +44,9 @@ def result_text(guild_id: int) -> str:
     return scope_text(guild_id, 'result').removesuffix('만') if guild_settings.result_channels(guild_id) else "꺼짐"
 
 
+CHANNEL_ALERTS = [(key, name) for key, name in guild_settings.ALERTS if key not in guild_settings.MEMBER_KEYS]
+
+
 class SettingsView(CooldownLayoutView):
     def __init__(self, guild_id: int, channel_id: int = 0):
         super().__init__(timeout=config.view_timeout_interactive)
@@ -62,48 +65,54 @@ class SettingsView(CooldownLayoutView):
         container.add_item(ui.Section(
             ui.TextDisplay(f"**이모지 확대** {'켜짐' if is_enabled else '꺼짐'}"
                            + (f"\n-# {' | '.join(zoom_note)}" if zoom_note else "")),
-            accessory=ui.Button(style=discord.ButtonStyle.danger if is_enabled else discord.ButtonStyle.success,
+            accessory=ui.Button(style=discord.ButtonStyle.secondary if is_enabled else discord.ButtonStyle.success,
                                 label="끄기" if is_enabled else "켜기", custom_id="toggle_emoji")))
-        days = guild_settings.get(gid, 'invite_days')
+
+        container.add_item(ui.Separator())
+        on, off = [], []
+        # 메뉴를 연 뒤 다른 곳에서 바뀐 알림을 되돌리지 않게, 저장할 때 이 목록과 달라진 것만 바꿈
+        self.here = set()
+        options = []
+        for key, name in CHANNEL_ALERTS:
+            current = guild_settings.get(gid, key)
+            here = bool(current) and current == self.channel_id
+            if here:
+                self.here.add(key)
+            if current:
+                on.append(f"**{name}** <#{current}>"
+                          + (f" {hour_label(guild_settings.get(gid, 'cut_hour'))}" if key == 'alert_cut' else ""))
+            else:
+                off.append(name)
+            options.append(discord.SelectOption(label=name, value=key, default=here))
+        alerts = ui.TextDisplay("\n".join(["### 알림", *on] + ([f"-# 꺼짐 | {', '.join(off)}"] if off else [])))
+        container.add_item(ui.Section(alerts, accessory=ui.Button(
+            style=discord.ButtonStyle.secondary, label="이터컷 시각", custom_id="cut_hour"))
+            if guild_settings.get(gid, 'alert_cut') else alerts)
+        container.add_item(ui.TextDisplay("이 채널로 받을 알림"))
+        container.add_item(ui.ActionRow(ui.Select(
+            custom_id="alerts", placeholder="없음", min_values=0, max_values=len(options), options=options)))
+
+        container.add_item(ui.Separator())
+        members = "\n".join(f"**{guild_settings.CHANNEL_NAMES[key]}** {f'<#{c}>' if (c := guild_settings.get(gid, key)) else '꺼짐'}"
+                            for key in guild_settings.MEMBER_KEYS)
+        container.add_item(ui.Section(ui.TextDisplay(f"### 입장과 퇴장\n{members}"), accessory=ui.Button(
+            style=discord.ButtonStyle.secondary, label="변경", custom_id="members")))
         roles = guild_settings.get(gid, 'join_roles')
-        container.add_item(ui.TextDisplay(
-            f"**명령어 채널** {scope_text(gid, 'command')}\n"
-            f"**경기 결과** {result_text(gid)}\n"
-            f"**초대 링크 정리** {f'{days}일 지난 링크 삭제' if days else '꺼짐'}\n"
-            f"**입장 역할** {', '.join(f'<@&{r}>' for r in roles) if roles else '꺼짐'}"))
+        container.add_item(ui.TextDisplay("입장 역할"))
         container.add_item(ui.ActionRow(ui.RoleSelect(
-            custom_id="join_roles", placeholder="입장 역할 선택", min_values=0, max_values=join_roles.MAX_ROLES,
+            custom_id="join_roles", placeholder="없음", min_values=0, max_values=join_roles.MAX_ROLES,
             default_values=[discord.SelectDefaultValue(id=r, type=discord.SelectDefaultValueType.role) for r in roles])))
 
         container.add_item(ui.Separator())
-        container.add_item(ui.TextDisplay("### 알림"))
-        for key, name in guild_settings.ALERTS:
-            if key in guild_settings.MEMBER_KEYS:
-                continue
-            current = guild_settings.get(gid, key)
-            where = f"<#{current}>" if current else "꺼짐"
-            if key == 'alert_cut' and current:
-                where += f" {hour_label(guild_settings.get(gid, 'cut_hour'))}"
-            here = bool(current) and current == self.channel_id
-            button = ui.Button(style=discord.ButtonStyle.secondary,
-                               label="끄기" if here else "이 채널로 받기", custom_id=f"alert:{key}")
-            container.add_item(ui.Section(ui.TextDisplay(f"**{name}** {where}"), accessory=button))
-        members = "\n".join(f"**{name}** {f'<#{c}>' if (c := guild_settings.get(gid, key)) else '꺼짐'}"
-                             for key, name in ((k, guild_settings.CHANNEL_NAMES[k]) for k in guild_settings.MEMBER_KEYS))
-        container.add_item(ui.Section(ui.TextDisplay(members), accessory=ui.Button(
-            style=discord.ButtonStyle.secondary, label="입퇴장 설정", custom_id="members")))
-
-        usage = guild_usage(gid)
-        if usage:
-            total = sum(n for _, n in usage)
-            top = " | ".join(f"/{name} {n:,}" for name, n in usage[:3])
-            container.add_item(ui.Separator())
-            container.add_item(ui.TextDisplay(f"최근 30일 명령어 **{total:,}**회\n-# {top}"))
+        days = guild_settings.get(gid, 'invite_days')
+        container.add_item(ui.Section(ui.TextDisplay(
+            f"### 채널\n**명령어** {scope_text(gid, 'command')}\n"
+            f"**경기 결과** {result_text(gid)}\n"
+            f"**초대 링크 정리** {f'{days}일 지난 링크 삭제' if days else '꺼짐'}"), accessory=ui.Button(
+            style=discord.ButtonStyle.secondary, label="변경", custom_id="details")))
         self.add_item(container)
-        self.add_item(ui.ActionRow(
-            ui.Button(style=discord.ButtonStyle.secondary, label="세부 설정", custom_id="details"),
-            ui.Button(style=discord.ButtonStyle.link, label="대시보드",
-                      url=f"{config.dashboard_url}/servers/{gid}")))
+        self.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="대시보드",
+                                             url=f"{config.dashboard_url}/servers/{gid}")))
 
     async def refuse(self, interaction: Interaction, text: str):
         await interaction.response.send_message(view=create_error_layout(text), ephemeral=True)
@@ -113,8 +122,7 @@ class SettingsView(CooldownLayoutView):
             return False
 
         custom_id = interaction.data.get("custom_id", "")
-        key = custom_id.removeprefix("alert:")
-        if custom_id not in ("toggle_emoji", "join_roles", "details", "members") and key not in guild_settings.ALERT_NAMES:
+        if custom_id not in ("toggle_emoji", "join_roles", "alerts", "cut_hour", "details", "members"):
             await interaction.response.defer()
             return False
 
@@ -122,21 +130,22 @@ class SettingsView(CooldownLayoutView):
             await self.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
             return False
 
-        if custom_id == "details":
-            await interaction.response.send_modal(DetailsModal(self, interaction.guild))
-            return False
-        if custom_id == "members":
-            await interaction.response.send_modal(MembersModal(self, interaction.guild))
+        modal = {"details": DetailsModal, "members": MembersModal, "cut_hour": CutHourModal}.get(custom_id)
+        if modal:
+            await interaction.response.send_modal(modal(self, interaction.guild))
             return False
         if custom_id == "toggle_emoji":
             text = await self.toggle_zoom(interaction)
+            texts = [text] if text else []
         elif custom_id == "join_roles":
             text = await self.set_join_roles(interaction)
+            texts = [text] if text else []
         else:
-            text = await self.set_alert(interaction, key)
-        if text is None:
+            texts = await self.set_alerts(interaction)
+        if not texts:
             return False
-        guild_settings.log(self.guild_id, text, interaction.user.id, interaction.user.display_name, 'discord')
+        for text in texts:
+            guild_settings.log(self.guild_id, text, interaction.user.id, interaction.user.display_name, 'discord')
         # 카드가 새 상태를 바로 보여주므로 별도 완료 안내는 두지 않는다
         self.build_layout()
         await interaction.response.edit_message(view=self)
@@ -155,24 +164,39 @@ class SettingsView(CooldownLayoutView):
             schedule_webhook_removal(interaction.guild)
         return f"이모지 확대: {'끔' if current_enabled else '켬'}"
 
-    async def set_alert(self, interaction: Interaction, key: str):
-        name = guild_settings.ALERT_NAMES[key]
-        if guild_settings.get(self.guild_id, key) == self.channel_id:
-            value, text = 0, f"{name} 알림: 끔"
-        else:
-            channel = interaction.channel
+    async def restore(self, interaction: Interaction, error: str):
+        """선택 메뉴에 저장되지 않은 선택이 남지 않게 카드를 먼저 되돌림"""
+        self.build_layout()
+        await interaction.response.edit_message(view=self)
+        await interaction.followup.send(view=create_error_layout(error), ephemeral=True)
+
+    async def set_alerts(self, interaction: Interaction) -> List[str]:
+        """이 채널에서 켜거나 끈 알림의 변경 기록. 선택하지 않은 알림이 다른 채널에 있으면 그대로 둠"""
+        gid, channel = self.guild_id, interaction.channel
+        picked = set(interaction.data.get('values', []))
+        added = [key for key, _ in CHANNEL_ALERTS if key in picked - self.here]
+        removed = [key for key, _ in CHANNEL_ALERTS
+                   if key in self.here - picked and guild_settings.get(gid, key) == self.channel_id]
+        if added:
             if not isinstance(channel, discord.TextChannel):
-                await self.refuse(interaction, "알림은 일반 채널이나 공지 채널에만 보낼 수 있습니다.\n알림을 받을 채널에서 /설정을 다시 실행해주세요.")
-                return None
-            missing = channel_ok(channel, key == 'alert_cut')
+                await self.restore(interaction, "알림은 일반 채널이나 공지 채널에만 보낼 수 있습니다.\n알림을 받을 채널에서 /설정을 다시 실행해주세요.")
+                return []
+            missing = channel_ok(channel, 'alert_cut' in added)
             if missing:
-                await self.refuse(interaction, f"몽실봇에 이 채널의 {', '.join(missing)} 권한이 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
-                return None
-            value, text = channel.id, f"{name} 알림: #{channel.name}"
-        if not guild_settings.put(self.guild_id, key, value):
-            await self.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
-            return None
-        return text
+                await self.restore(interaction, f"몽실봇에 이 채널의 {', '.join(missing)} 권한이 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
+                return []
+        texts = []
+        for key in added + removed:
+            if not guild_settings.put(gid, key, channel.id if key in added else 0):
+                for text in texts:
+                    guild_settings.log(gid, text, interaction.user.id, interaction.user.display_name, 'discord')
+                await self.restore(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
+                return []
+            texts.append(f"{guild_settings.ALERT_NAMES[key]} 알림: #{channel.name}" if key in added else guild_settings.off_text(key))
+        if not texts:
+            self.build_layout()
+            await interaction.response.edit_message(view=self)
+        return texts
 
     async def set_join_roles(self, interaction: Interaction):
         ids, error = join_roles.review(interaction.guild, [int(v) for v in interaction.data.get('values', [])], interaction.user)
@@ -182,10 +206,7 @@ class SettingsView(CooldownLayoutView):
         if not error and not guild_settings.put(self.guild_id, 'join_roles', ids):
             error = "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."
         if error:
-            # 선택 메뉴에 저장되지 않은 선택이 남지 않게 카드를 먼저 되돌림
-            self.build_layout()
-            await interaction.response.edit_message(view=self)
-            await interaction.followup.send(view=create_error_layout(error), ephemeral=True)
+            await self.restore(interaction, error)
             return None
         return join_roles.label(interaction.guild, ids)
 
@@ -195,7 +216,7 @@ SCOPE_TYPES = [discord.ChannelType.text, discord.ChannelType.voice, discord.Chan
 
 class DetailsModal(ui.Modal):
     def __init__(self, view: SettingsView, guild: discord.Guild):
-        super().__init__(title="세부 설정", timeout=config.view_timeout_interactive)
+        super().__init__(title="채널", timeout=config.view_timeout_interactive)
         self.view = view
         gid = view.guild_id
         stored = guild_settings.get(gid, 'command_channels') if guild_settings.get(gid, 'command_mode') == 'only' else []
@@ -210,16 +231,12 @@ class DetailsModal(ui.Modal):
             channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="끔", min_values=0, max_values=25,
             required=False, default_values=[discord.SelectDefaultValue(id=c, type=discord.SelectDefaultValueType.channel)
                                             for c in guild_settings.result_channels(gid) if guild.get_channel(c)][:25])
-        cut_hour = guild_settings.get(gid, 'cut_hour')
-        self.cut_hour = ui.Select(options=[discord.SelectOption(label=hour_label(h), value=str(h), default=h == cut_hour)
-                                           for h in range(24)])
         days = guild_settings.get(gid, 'invite_days')
         self.invite_days = ui.RadioGroup(options=[
             discord.RadioGroupOption(label=f"{d}일 지난 링크" if d else "끔", value=str(d), default=d == days)
             for d in guild_settings.INVITE_DAYS])
         self.add_item(ui.Label(text="명령어 채널", component=self.channels))
         self.add_item(ui.Label(text="경기 결과 채널", component=self.results))
-        self.add_item(ui.Label(text="매일 이터컷 시각", component=self.cut_hour))
         self.add_item(ui.Label(text="초대 링크 정리", component=self.invite_days))
 
     @handle_errors(replace=False)
@@ -256,14 +273,12 @@ class DetailsModal(ui.Modal):
                 return
         unseen = {c for c in old_results if (ch := guild.get_channel(c)) and not ch.permissions_for(member).view_channel}
         results = sorted(on | unseen | set([c for c in old_results if guild.get_channel(c)][25:]))
-        hour = int(self.cut_hour.values[0])
         names = ", ".join(f"#{c.name}" for c in self.channels.values)
         changes = [
             ([('command_mode', mode), ('command_channels', ids)], f"명령어 채널: {f'{names}만' if mode == 'only' else '모든 채널'}"),
             ([('result_mode', 'only' if results else 'off')] + ([('result_channels', results)] if results or old_results else []),
              f"경기 결과 채널: {', '.join(f'#{c.name}' for c in self.results.values)}" if on
              else "경기 결과 채널 변경" if results else "경기 결과 채널: 끔"),
-            ([('cut_hour', hour)], f"매일 이터컷 시각: {hour_label(hour)}"),
             ([('invite_days', days)], f"초대 링크 정리: {days}일" if days else "초대 링크 정리: 끔"),
         ]
         changed = [(pairs, text) for pairs, text in changes if any(guild_settings.get(gid, k) != v for k, v in pairs)]
@@ -277,9 +292,33 @@ class DetailsModal(ui.Modal):
         await interaction.response.edit_message(view=view)
 
 
+class CutHourModal(ui.Modal):
+    def __init__(self, view: SettingsView, guild: discord.Guild):
+        super().__init__(title="매일 이터컷", timeout=config.view_timeout_interactive)
+        self.view = view
+        current = guild_settings.get(view.guild_id, 'cut_hour')
+        self.hour = ui.Select(options=[discord.SelectOption(label=hour_label(h), value=str(h), default=h == current)
+                                       for h in range(24)])
+        self.add_item(ui.Label(text="시각", component=self.hour))
+
+    @handle_errors(replace=False)
+    async def on_submit(self, interaction: Interaction):
+        view, member, hour = self.view, interaction.user, int(self.hour.values[0])
+        if not interaction.permissions.manage_guild:
+            await view.refuse(interaction, "서버 관리 권한이 있는 멤버만 설정을 바꿀 수 있습니다.")
+            return
+        if hour != guild_settings.get(view.guild_id, 'cut_hour'):
+            if not guild_settings.put(view.guild_id, 'cut_hour', hour):
+                await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
+                return
+            guild_settings.log(view.guild_id, f"매일 이터컷 시각: {hour_label(hour)}", member.id, member.display_name, 'discord')
+        view.build_layout()
+        await interaction.response.edit_message(view=view)
+
+
 class MembersModal(ui.Modal):
     def __init__(self, view: SettingsView, guild: discord.Guild):
-        super().__init__(title="멤버 입퇴장", timeout=config.view_timeout_interactive)
+        super().__init__(title="입장과 퇴장", timeout=config.view_timeout_interactive)
         self.view = view
         gid = view.guild_id
         self.selects = {}

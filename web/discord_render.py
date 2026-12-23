@@ -99,6 +99,14 @@ def _size(url: str, files: dict) -> str:
     return f' width="{width}" height="{height}"'
 
 
+def _select(item) -> str:
+    picked = ', '.join(o.label for o in getattr(item, 'options', []) if o.default)
+    text = html.escape(picked or item.placeholder or '')
+    arrow = ('<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor"'
+             ' stroke-width="2" d="m6 9 6 6 6-6"/></svg>')
+    return f'<span class="dc-select{"" if picked else " is-empty"}"><span>{text}</span>{arrow}</span>'
+
+
 def _item(item, files: dict) -> str:
     if isinstance(item, ui.TextDisplay):
         return f'<div class="dc-text">{markdown(item.content)}</div>'
@@ -117,7 +125,8 @@ def _item(item, files: dict) -> str:
         return f'<div class="dc-section"><div class="dc-section-body">{body}</div>{side}</div>'
     if isinstance(item, ui.ActionRow):
         children = [c.item if isinstance(c, ui.DynamicItem) else c for c in item.children]
-        return '<div class="dc-row">' + ''.join(_button(b) for b in children if isinstance(b, ui.Button)) + '</div>'
+        return '<div class="dc-row">' + ''.join(
+            _button(c) if isinstance(c, ui.Button) else _select(c) for c in children) + '</div>'
     if isinstance(item, ui.MediaGallery):
         return '<div class="dc-gallery">' + ''.join(
             f'<img src="{html.escape(_media(m.media.url, files))}" alt="{html.escape(m.description or '')}"{_size(m.media.url, files)} loading="lazy" decoding="async">'

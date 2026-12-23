@@ -240,6 +240,32 @@
   opacity: 0.5;
 }
 
+.dc-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 400px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #1e1f22;
+  border-radius: 8px;
+  background: #2b2d31;
+  color: #dbdee1;
+  font-size: 14px;
+}
+
+.dc-select.is-empty,
+.dc-select svg {
+  color: #949ba4;
+}
+
+.dc-select svg {
+  flex: none;
+}
+
 .dc-ext {
   margin-left: 2px;
 }
