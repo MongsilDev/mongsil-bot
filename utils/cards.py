@@ -410,7 +410,7 @@ def week_chart(points: Sequence[Tuple[datetime, float]]) -> bytes:
         if x1 - x0 >= 76:
             card.text((x0 + x1) / 2, bottom + 40, '오늘' if after > now else WEEKDAYS[day.weekday()], 28, dim, 'Medium', 'm')
             card.text((x0 + x1) / 2, bottom + 76, f'{day.month}/{day.day}', 28, dim, 'Medium', 'm')
-        elif after > now:
+        elif after > now and x1 - x0 >= 36:
             card.text(right, bottom + 40, '오늘', 28, dim, 'Medium', 'r')
         day = after
     _curve(card, curve, tint)
