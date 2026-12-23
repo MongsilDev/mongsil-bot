@@ -262,7 +262,8 @@ class DetailsModal(ui.Modal):
             return sorted({c for c in old if guild.get_channel(c)} - (shown - picked) | (picked - shown))
 
         shown, picked = visible(self.shown), {c.id for c in self.channels.values}
-        if picked == shown:
+        # 저장된 채널이 모두 삭제됐으면 창에 표시한 대로 모든 채널로 저장
+        if picked == shown and (old_mode != 'only' or any(map(guild.get_channel, old_ids))):
             mode, ids = old_mode, old_ids
         elif picked:
             mode, ids = 'only', merged(old_ids if old_mode == 'only' else self.shown, shown, picked) or sorted(picked)
@@ -270,14 +271,14 @@ class DetailsModal(ui.Modal):
             mode, ids = 'all', []
         old_results = guild_settings.result_channels(gid)
         shown, on = visible(self.shown_results), {c.id for c in self.results.values}
-        for channel in map(guild.get_channel, on - shown - set(old_results)):
+        results = [c for c in old_results if guild.get_channel(c)] if on == shown else merged(old_results, shown, on) or sorted(on)
+        for channel in map(guild.get_channel, set(results) - set(old_results)):
             if not isinstance(channel, discord.TextChannel):
                 await view.refuse(interaction, "일반 채널이나 공지 채널을 선택해주세요.")
                 return
             if missing := channel_ok(channel, True):
                 await view.refuse(interaction, f"몽실봇에 #{channel.name} 채널의 {', '.join(missing)} 권한이 없습니다.\n권한을 준 뒤 다시 시도해주세요.")
                 return
-        results = old_results if on == shown else merged(old_results, shown, on)
         names = ", ".join(f"#{c.name}" for c in self.channels.values)
         changes = [
             ([('command_mode', mode), ('command_channels', ids)], f"명령어 채널: {f'{names}만' if mode == 'only' else '모든 채널'}"),
@@ -352,10 +353,12 @@ class MembersModal(ui.Modal):
         for key, select in self.selects.items():
             stored = guild_settings.get(gid, key)
             channel = select.values[0] if select.values else None
-            if (channel.id if channel else 0) == self.shown[key]:
+            shown = guild.get_channel(self.shown[key])
+            # 요청자가 볼 수 없는 채널은 선택 메뉴에 없음
+            if (channel.id if channel else 0) == (shown.id if shown and shown.permissions_for(member).view_channel else 0):
                 continue
             if channel is None:
-                # 요청자가 볼 수 없어 선택 메뉴에 없던 채널은 그대로 둠
+                # 창을 연 사이 요청자가 볼 수 없는 채널로 바뀐 값은 그대로 둠
                 old = guild.get_channel(stored) if stored else None
                 if old and not old.permissions_for(member).view_channel:
                     continue

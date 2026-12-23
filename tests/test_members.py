@@ -221,6 +221,11 @@ class MembersModalTest(unittest.IsolatedAsyncioTestCase):
         await modal.on_submit(self.interaction())
         self.assertEqual([guild_settings.get(GUILD, k) for k in ('alert_join', 'alert_leave', 'welcome_channel', 'welcome_text')],
                          [302, 300, 302, '어서 오세요'])
+        guild_settings.put(GUILD, 'alert_join', 301)
+        modal = self.modal(leave=300, welcome=302)
+        guild_settings.put(GUILD, 'alert_join', 302)
+        await modal.on_submit(self.interaction())
+        self.assertEqual(guild_settings.get(GUILD, 'alert_join'), 302)
 
     async def test_refuses_without_bot_permission(self):
         await self.modal(welcome=301).on_submit(self.interaction())

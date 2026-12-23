@@ -408,6 +408,23 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         await modal.on_submit(self.interaction())
         self.assertEqual((guild_settings.get(GUILD, 'invite_days'), guild_settings.result_channels(GUILD)), (0, [302]))
 
+    @mock.patch.object(discord, 'TextChannel', helpers.FakeChannel)
+    async def test_picked_channel_stays_when_other_admin_removed_it(self):
+        self.channels[302] = helpers.FakeChannel(302, self.guild)
+        guild_settings.put(GUILD, 'result_mode', 'only')
+        guild_settings.put(GUILD, 'result_channels', [300, 302])
+        modal = self.modal(results=[300])
+        guild_settings.put(GUILD, 'result_channels', [302])
+        await modal.on_submit(self.interaction())
+        self.assertEqual(guild_settings.result_channels(GUILD), [300])
+
+    async def test_deleted_channels_open_every_channel(self):
+        for key in ('command', 'result'):
+            guild_settings.put(GUILD, f'{key}_mode', 'only')
+            guild_settings.put(GUILD, f'{key}_channels', [999])
+        await self.modal().on_submit(self.interaction())
+        self.assertEqual((guild_settings.get(GUILD, 'command_mode'), guild_settings.get(GUILD, 'result_mode')), ('all', 'off'))
+
     async def test_failed_save_logs_what_was_saved(self):
         put = guild_settings.put
         with mock.patch.object(guild_settings, 'put', side_effect=lambda g, k, v: k != 'invite_days' and put(g, k, v)):
