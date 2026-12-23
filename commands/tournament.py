@@ -91,14 +91,18 @@ RELAY_RETRY = (1, 3)
 RELAY_KEEP_SECONDS = 600
 RELAY_KEEP_MAX = 200
 # 연결된 채널에서는 누구나 파일을 올릴 수 있고 Labs의 분당 한도는 모든 서버가 같이 씀
-RELAY_PER_MINUTE = 60
+RELAY_PER_CHANNEL = 60
+# 한 사람이 채널 한도를 다 쓰지 못하게 채널보다 적게
+RELAY_PER_USER = 40
+# 저장을 되풀이하는 대회가 분당 한도를 다 쓰지 못하게 변경 알림을 모으는 간격
+CHANGED_SECONDS = 10
 ACTOR_NAME_MAX = 32
 NOT_CSV = "게임 결과 CSV가 아닙니다.\n게임 결과 CSV 파일을 올려주세요."
 LINK_FORBIDDEN = "이 대회의 개최자나 운영자만 채널을 연결할 수 있습니다."
 LINK_TAKEN = "이 채널은 진행 중인 다른 대회에 연결되어 있습니다.\n그 대회의 운영자가 연결을 해제하거나 채널 관리 권한이 있는 운영자가 `/대회`를 쓰면 이 채널을 이 대회에 연결할 수 있습니다."
 DOWNLOAD_FAILED = "파일을 받지 못했습니다.\n같은 파일을 이 채널에 다시 올려주세요."
 KEEP_EXPIRED = "보관한 파일이 없어 다시 보낼 수 없습니다.\n같은 파일을 이 채널에 다시 올려주세요."
-RELAY_LIMIT = f"결과 파일은 1분에 {RELAY_PER_MINUTE}개까지 보낼 수 있습니다.\n잠시 후 다시 올려주세요."
+RELAY_LIMIT = "1분 동안 받을 수 있는 파일 수를 넘었습니다.\n잠시 후 다시 올려주세요."
 RELAY_DOWN = "Labs에 연결하지 못했습니다.\n잠시 후 다시 눌러주세요."
 RELAY_STATUSES = ('added', 'duplicate', 'ended', 'invalid', 'unlinked')
 
@@ -249,9 +253,11 @@ def relay_over(channel_id: int, actor: int) -> bool:
         _relay_minute = minute
         _relay_count.clear()
         _relay_told.clear()
-    keys = (('user', actor), ('channel', channel_id))
-    _relay_count.update(keys)
-    return any(_relay_count[k] > RELAY_PER_MINUTE for k in keys)
+    keys = {('user', actor): RELAY_PER_USER, ('channel', channel_id): RELAY_PER_CHANNEL}
+    if any(_relay_count[k] >= most for k, most in keys.items()):
+        return True
+    _relay_count.update(keys.keys())
+    return False
 
 
 _mine: Dict[int, Tuple[float, list]] = {}
@@ -907,6 +913,8 @@ class Tournament(commands.Cog):
         # (채널, 대회, 조)마다 올리거나 고친 순위 이미지 수. 마지막 라운드로 보드 행이 지워져도 남음
         self._posted: Dict[Tuple[int, str, str], int] = {}
         self._info_failed: Dict[int, float] = {}
+        # 갱신 중이거나 쉬는 대회. 값이 True면 그사이 알림이 또 온 것
+        self._changed: Dict[str, bool] = {}
 
     async def cog_load(self):
         self.client.add_dynamic_items(RefreshButton, GroupSelect, RelayRetryButton)
@@ -983,6 +991,8 @@ class Tournament(commands.Cog):
         # 마지막 라운드면 다른 갱신이 마지막 이미지를 올리고 보드 행을 이미 지웠을 수 있음
         if self._posted.get(key, 0) > count:
             return True
+        if self.muted(channel.id):
+            return False
         try:
             b = await fetch_board(code, group)
             view = round_view(b, await fetch_image(code, group))
@@ -995,6 +1005,12 @@ class Tournament(commands.Cog):
             return False
         return True
 
+    def muted(self, channel_id: int) -> bool:
+        """봇이 순위를 올릴 권한이 없는 채널. 거절된 요청이 쌓이면 Discord가 봇 서버의 IP 주소를 막아 보내지 않음"""
+        channel = self.client.get_channel(channel_id)
+        me = getattr(getattr(channel, 'guild', None), 'me', None)
+        return me is not None and bool(missing_perms(channel.permissions_for(me), isinstance(channel, discord.Thread)))
+
     async def tick(self, row: sqlite3.Row):
         mid = row['message_id']
         channel = self.client.get_partial_messageable(row['channel_id'])
@@ -1003,6 +1019,9 @@ class Tournament(commands.Cog):
         try:
             try:
                 b = await fetch_board(row['code'], row['grp'], since=row['version'])
+                # 권한이 돌아오면 이어서 올림
+                if self.muted(row['channel_id']):
+                    return
                 png = await fetch_image(row['code'], row['grp']) if b is not UNCHANGED and b['played'] else None
             except (NotFoundError, ValidationError) as e:
                 if live_get(mid):
@@ -1237,12 +1256,22 @@ class Tournament(commands.Cog):
                     retry_drop(cid)
 
     async def on_changed(self, code: str) -> None:
-        """Labs 변경 알림. 연결을 맞추고 그 대회의 보드를 바로 갱신"""
+        """Labs 변경 알림. 연결을 맞추고 그 대회의 보드를 바로 갱신. 이어서 온 알림은 CHANGED_SECONDS마다 한 번으로 모음"""
+        if code in self._changed:
+            self._changed[code] = True
+            return
+        self._changed[code] = True
         try:
-            await self.sync_code(code)
-            await self.refresh_code(code)
-        except Exception:
-            logger.error(f"변경 알림 처리 실패 {code}", exc_info=True)
+            while self._changed[code]:
+                self._changed[code] = False
+                try:
+                    await self.sync_code(code)
+                    await self.refresh_code(code)
+                except Exception:
+                    logger.error(f"변경 알림 처리 실패 {code}", exc_info=True)
+                await asyncio.sleep(CHANGED_SECONDS)
+        finally:
+            del self._changed[code]
 
     async def relay_unlinked(self, channel_id: int) -> None:
         """Labs가 연결 없음으로 답한 채널. Labs 목록으로 사본을 다시 맞춤"""

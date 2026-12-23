@@ -169,19 +169,25 @@ class OnMessageTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(t, 'time', clock), \
                 mock.patch.object(t, 'relay', mock.AsyncMock(return_value={'status': 'unlinked'})) as relay, \
                 mock.patch.object(self.cog, 'relay_unlinked', mock.AsyncMock()):
-            many = csv_message(self.ch, attachments=[attachment(n) for n in range(t.RELAY_PER_MINUTE + 5)])
+            many = csv_message(self.ch, attachments=[attachment(n) for n in range(t.RELAY_PER_CHANNEL + 5)])
             await self.cog.on_message(many)
-            self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE)
+            self.assertEqual(relay.await_count, t.RELAY_PER_USER)
             many.reply.assert_awaited_once()
             self.assertEqual(text_of(many.reply.call_args.kwargs['view']), t.RELAY_LIMIT)
-            other = csv_message(self.ch)
+            left = t.RELAY_PER_CHANNEL - t.RELAY_PER_USER
+            other = csv_message(self.ch, attachments=[attachment(n) for n in range(left)])
             other.author.id = 43
             await self.cog.on_message(other)
-            other.reply.assert_awaited_once()
-            self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE)
+            other.reply.assert_not_called()
+            self.assertEqual(relay.await_count, t.RELAY_PER_CHANNEL)
+            third = csv_message(self.ch)
+            third.author.id = 44
+            await self.cog.on_message(third)
+            third.reply.assert_awaited_once()
+            self.assertEqual(relay.await_count, t.RELAY_PER_CHANNEL)
             clock.monotonic.return_value += 60
             await self.cog.on_message(csv_message(self.ch))
-            self.assertEqual(relay.await_count, t.RELAY_PER_MINUTE + 1)
+            self.assertEqual(relay.await_count, t.RELAY_PER_CHANNEL + 1)
 
     async def test_added_posts_image_then_deletes(self):
         t.copy_set(101, 1, CODE, 'A')

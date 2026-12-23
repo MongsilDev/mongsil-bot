@@ -69,6 +69,41 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
             await first
         self.assertEqual(calls, [mid, mid])
 
+    async def test_no_requests_to_discord_without_permission(self):
+        t.copy_set(101, 1, CODE, 'A')
+        mid = add_board(self.ch)
+        self.ch.guild.me = object()
+        self.ch.perms = discord.Permissions(view_channel=True, read_message_history=True, send_messages=True)
+        with mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=board(played=1, version=2))), \
+                mock.patch.object(t, 'fetch_image', mock.AsyncMock(return_value=b'png')) as image:
+            await self.cog.refresh(mid)
+            self.assertFalse(await self.cog.show_board(self.ch, {'code': CODE, 'group': 'B'}, (None, 0)))
+            image.assert_not_called()
+            self.assertEqual((self.ch.sent, self.ch.edits), ([], []))
+            self.ch.perms = discord.Permissions.all()
+            await self.cog.refresh(mid)
+        self.assertEqual(len(self.ch.sent), 1)
+
+    async def test_repeated_changes_are_merged(self):
+        gate, calls = asyncio.Event(), []
+
+        async def sync(code):
+            calls.append(code)
+            await gate.wait()
+
+        with mock.patch.object(self.cog, 'sync_code', sync), mock.patch.object(t, 'CHANGED_SECONDS', 0):
+            first = asyncio.create_task(self.cog.on_changed(CODE))
+            await asyncio.sleep(0)
+            for _ in range(20):
+                await self.cog.on_changed(CODE)
+            other = asyncio.create_task(self.cog.on_changed('ZZZZZZ'))
+            await asyncio.sleep(0)
+            self.assertEqual(calls, [CODE, 'ZZZZZZ'])
+            gate.set()
+            await asyncio.gather(first, other)
+        self.assertEqual(sorted(calls), sorted([CODE, CODE, 'ZZZZZZ']))
+        self.assertEqual(self.cog._changed, {})
+
     async def test_notice_edited_only_when_changed(self):
         t.copy_set(101, 1, CODE, 'A')
         mid = add_board(self.ch, notice=None)
@@ -292,7 +327,7 @@ class RaceTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
             return self.link
 
-        with mock.patch.object(t, 'put_links', put_links), \
+        with mock.patch.object(t, 'put_links', put_links), mock.patch.object(t, 'CHANGED_SECONDS', 0), \
                 mock.patch.object(t, 'fetch_links', mock.AsyncMock(return_value=self.link)), \
                 mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=b)), \
                 mock.patch.object(t, 'fetch_image', mock.AsyncMock(return_value=b'png')):
