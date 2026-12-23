@@ -43,6 +43,8 @@ INFO_RETRY_SECONDS = 300
 # 대회의 조는 8개까지라 서버 하나에서 모든 조를 켤 수 있게 함. 사람당 한도는 /대회로 켠 보드만 셈
 LIVE_PER_GUILD = 8
 LIVE_PER_USER = 3
+# 관리 화면 연결은 한 사람이 여러 서버에 할 수 있어 전체 한도를 혼자 쓰지 못하게 함. 대회 두 개의 모든 조
+LIVE_PER_LINKER = 16
 LIVE_TOTAL = 50
 REFRESH_GAP = 5.0
 TOO_SOON = "잠시 후 다시 눌러주세요."
@@ -75,6 +77,7 @@ CREATE TABLE IF NOT EXISTS live_boards (
 
 # Labs discord_links의 사본. 채널 하나는 대회 하나의 조 하나에만, 조 하나에는 채널 하나만 연결
 # pending은 안내 메시지를 아직 못 올린 연결. 재시작해도 이어서 올림
+# linked_by는 채널을 연결한 사람. 스크림봇이 연결한 채널은 0
 db.executescript("""
 CREATE TABLE IF NOT EXISTS result_links (
     channel_id INTEGER PRIMARY KEY,
@@ -82,9 +85,12 @@ CREATE TABLE IF NOT EXISTS result_links (
     code TEXT NOT NULL,
     grp TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
-    pending INTEGER NOT NULL DEFAULT 0
+    pending INTEGER NOT NULL DEFAULT 0,
+    linked_by INTEGER NOT NULL DEFAULT 0
 );
 """)
+if not any(c['name'] == 'linked_by' for c in db.execute("PRAGMA table_info(result_links)")):
+    db.execute("ALTER TABLE result_links ADD COLUMN linked_by INTEGER NOT NULL DEFAULT 0")
 
 RELAY_MAX_BYTES = 200 * 1024
 RELAY_RETRY = (1, 3)
@@ -580,6 +586,14 @@ def live_limit(guild_id: int, user_id: int, ignore: Tuple[int, ...] = ()) -> Opt
     return None
 
 
+def linker_full(channel_id: int, ignore: Tuple[int, ...] = ()) -> bool:
+    """이 채널을 연결한 사람의 채널에서 갱신 중인 보드가 LIVE_PER_LINKER개인지"""
+    rows = db.execute("SELECT b.message_id FROM live_boards b JOIN result_links l ON l.channel_id = b.channel_id "
+                      "WHERE l.linked_by != 0 AND l.linked_by = (SELECT linked_by FROM result_links WHERE channel_id = ?)",
+                      (channel_id,))
+    return sum(r['message_id'] not in ignore for r in rows) >= LIVE_PER_LINKER
+
+
 def missing_perms(perms: discord.Permissions, thread: bool = False) -> List[str]:
     """자동 갱신과 결과 답장에 필요한 봇 채널 권한 가운데 빠진 것"""
     send = perms.send_messages_in_threads if thread else perms.send_messages
@@ -687,9 +701,9 @@ def copy_guild(channel_id: int) -> Optional[int]:
     return row['guild_id'] if row else None
 
 
-def copy_set(channel_id: int, guild_id: int, code: str, group: str) -> None:
-    db.execute("INSERT OR REPLACE INTO result_links (channel_id, guild_id, code, grp, saved_at) VALUES (?, ?, ?, ?, ?)",
-               (channel_id, guild_id, code, group, int(time.time())))
+def copy_set(channel_id: int, guild_id: int, code: str, group: str, linked_by: int = 0) -> None:
+    db.execute("INSERT OR REPLACE INTO result_links (channel_id, guild_id, code, grp, saved_at, linked_by) "
+               "VALUES (?, ?, ?, ?, ?, ?)", (channel_id, guild_id, code, group, int(time.time()), linked_by))
     linked.add(channel_id)
 
 
@@ -706,6 +720,12 @@ def links_map(links: list, code: Optional[str] = None) -> Dict[int, Link]:
         if cid and str(cid).isdigit():
             out[int(cid)] = (code or link['code'], link['group'])
     return out
+
+
+def linkers(links: list) -> Dict[int, int]:
+    """채널 ID마다 연결한 사람"""
+    return {int(v['channelId']): int(v['by']) for v in links
+            if str(v.get('channelId')).isdigit() and str(v.get('by')).isdigit()}
 
 
 def diff_links(old: Dict[int, Link], new: Dict[int, Link]) -> Tuple[Dict[int, Link], Dict[int, Link]]:
@@ -1149,7 +1169,7 @@ class Tournament(commands.Cog):
             return
         missing = missing_perms(channel.permissions_for(guild.me), isinstance(channel, discord.Thread))
         ignore = tuple(r['message_id'] for r in boards_in(channel_id))
-        if missing or live_limit(guild.id, 0, ignore):
+        if missing or live_limit(guild.id, 0, ignore) or linker_full(channel_id, ignore):
             logger.info(f"연결 안내 생략 {code} {group}: {', '.join(missing) or '한도'}")
             retry_drop(channel_id)
             return
@@ -1177,7 +1197,8 @@ class Tournament(commands.Cog):
         guild = getattr(self.client.get_channel(channel_id), 'guild', None)
         return guild.id if guild else copy_guild(channel_id) or 0
 
-    async def apply(self, code: Optional[str], new: Dict[int, Link], post: bool, skip: Optional[int] = None) -> None:
+    async def apply(self, code: Optional[str], new: Dict[int, Link], post: bool, skip: Optional[int] = None,
+                    by: Optional[Dict[int, int]] = None) -> None:
         """사본을 Labs 목록에 맞춤. code가 있으면 그 대회만. post면 새 연결에 안내 메시지를 올림"""
         old = copy_rows(code)
         current = new if code is None else {**{c: v for c, v in copy_rows().items() if v[0] != code}, **new}
@@ -1195,7 +1216,7 @@ class Tournament(commands.Cog):
                         continue
                 await self.stop(row, stop_state(cid, link, current))
         for cid, link in added.items():
-            copy_set(cid, self.guild_of(cid), *link)
+            copy_set(cid, self.guild_of(cid), *link, (by or {}).get(cid, 0))
             for row in boards_in(cid):
                 if (row['code'], row['grp']) != link:
                     await self.stop(row, 'replaced')
@@ -1223,7 +1244,7 @@ class Tournament(commands.Cog):
             except (ServiceDownError, ValidationError) as e:
                 logger.warning(f"연결 조회 실패 {code}: {e.message}")
                 return
-            await self.apply(code, links_map(links, code), post=True)
+            await self.apply(code, links_map(links, code), post=True, by=linkers(links))
 
     async def sync_all(self) -> None:
         async with links_lock:
@@ -1248,7 +1269,7 @@ class Tournament(commands.Cog):
                     logger.warning(f"연결 조회 실패 {code}: {e.message}")
                     return
             pending = dict(_retry)
-            await self.apply(None, new, post=False)
+            await self.apply(None, new, post=False, by=linkers(links))
             for cid, link in pending.items():
                 if new.get(cid) == link and not live_running(cid, *link) and (cid, *link) not in _starting:
                     await self.start_linked(cid, link)
@@ -1424,7 +1445,7 @@ class Tournament(commands.Cog):
             link = {'group': group, 'channelId': str(channel.id), 'guild': guild.name,
                     'channel': getattr(channel, 'name', ''), 'manage': interaction.permissions.manage_channels}
             links = await put_links(code, interaction.user.id, [link], group)
-            await self.apply(code, links_map(links, code), post=True, skip=channel.id)
+            await self.apply(code, links_map(links, code), post=True, skip=channel.id, by=linkers(links))
 
     @app_commands.command(name="대회", description="Labs 대회 순위")
     @app_commands.describe(코드="Labs 점수 계산기에서 만든 대회 코드나 주소", 조="여러 조로 나눈 대회의 조")

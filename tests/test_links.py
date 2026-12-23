@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import CODE, OTHER, FakeChannel, FakeClient, add_board, board, db, edited_text, reset, t, text_of
+from helpers import CODE, OTHER, FakeChannel, FakeClient, FakeGuild, add_board, board, db, edited_text, reset, t, text_of
 
 import discord
 
@@ -42,6 +42,30 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(101, t.linked)
         row = db.execute("SELECT * FROM live_boards").fetchone()
         self.assertEqual((row['channel_id'], row['started_by']), (101, 0))
+
+    async def test_one_linker_leaves_room(self):
+        # 한 사람이 서버 7곳에 8개 조씩 연결해도 다른 사람의 연결은 켜짐
+        codes = ['ABCDE' + c for c in 'FGHJKMN']
+        channels = [FakeChannel(1000 + i, FakeGuild(100 + i // 8)) for i in range(56)]
+        other = FakeChannel(2000, FakeGuild(200))
+        cog = t.Tournament(FakeClient(*channels, other))
+        links = [{'code': codes[i // 8], 'by': '7', **link(c.id, 'ABCDEFGH'[i % 8])} for i, c in enumerate(channels)]
+        links.append({'code': OTHER, 'by': '8', **link(other.id)})
+        for _ in range(2):
+            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=links)):
+                await cog.sync_all()
+        self.assertEqual(sum(len(c.sent) for c in channels), t.LIVE_PER_LINKER)
+        self.assertEqual(len(other.sent), 1)
+
+    async def test_scrim_links_have_no_linker_limit(self):
+        channels = [FakeChannel(1000 + i, FakeGuild(100 + i // 8)) for i in range(24)]
+        cog = t.Tournament(FakeClient(*channels))
+        codes = ['ABCDE' + c for c in 'FGH']
+        links = [{'code': codes[i // 8], 'by': None, **link(c.id, 'ABCDEFGH'[i % 8])} for i, c in enumerate(channels)]
+        for _ in range(2):
+            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=links)):
+                await cog.sync_all()
+        self.assertEqual([len(c.sent) for c in channels], [1] * 24)
 
     async def test_removed_link_stops_board(self):
         t.copy_set(101, 1, CODE, 'A')
