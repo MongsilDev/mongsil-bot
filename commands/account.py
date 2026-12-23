@@ -1,4 +1,5 @@
 import asyncio
+import math
 from typing import Awaitable, Callable, List, Optional, Tuple
 from urllib.parse import quote
 
@@ -9,13 +10,15 @@ from discord.ext import commands
 from client import ERClient
 from utils import accounts, app_emojis, lookups, result_feeds, visual
 from utils.config import config
-from utils.errors import APIError, DISCORD_ERRORS, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, handle_errors, validate_nickname
+from utils.errors import APIError, DISCORD_ERRORS, InvalidUidError, NoRankedStatsError, NotFoundError, RenamedUidError, UID_ERRORS, ValidationError, handle_errors, validate_nickname
 from utils.layouts import create_error_layout, CooldownLayoutView, mark_shown, send_card, sent_message
 
 # 닉네임, uid, 등록한 디스코드 유저 ID
 Target = Tuple[str, Optional[str], Optional[int]]
 # 컴포넌트 40개 제한. 알림 하나가 3개를 씀
 MAX_FEEDS = 5
+# 한 사람이 1분에 닉네임을 등록하는 횟수
+_registers = commands.CooldownMapping.from_cooldown(5, 60, lambda interaction: interaction.user.id)
 AfterRegister = Callable[[discord.Interaction, str, str, int], Awaitable[None]]
 
 async def account_summary(client: ERClient, user_id: int, uid: str, nickname: str):
@@ -187,6 +190,9 @@ class RegisterModal(ui.Modal, title="닉네임 등록"):
     @handle_errors(user_message="닉네임을 등록하지 못했습니다.\n잠시 후 다시 시도해주세요.")
     async def on_submit(self, interaction: discord.Interaction):
         name = validate_nickname(self.nickname.value)
+        wait = _registers.update_rate_limit(interaction)
+        if wait:
+            raise ValidationError("닉네임 등록 반복", f"닉네임 등록을 너무 자주 시도했습니다.\n{math.ceil(wait)}초 뒤에 다시 시도해주세요.")
         await interaction.response.defer()
         uid = await self.client.get_user_nickname(name)
         current = await check_account(self.client, uid) if uid else None

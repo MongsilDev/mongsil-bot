@@ -233,7 +233,7 @@ class RankView(CooldownLayoutView):
 
 
 async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
-                          user_id: Optional[str] = None) -> ui.LayoutView:
+                          user_id: Optional[str] = None, ask_labs: bool = True) -> ui.LayoutView:
     """닉네임으로 랭크 카드를 만든다. 명령과 웹 미리보기가 같이 씀"""
     season = await get_ranked_season()
     if not season:
@@ -252,7 +252,7 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
             fetch_user_stats_solo(client, user_id, season_id),
             fetch_user_rank(client, user_id, season_id),
             fetch_recent_ranked(client, user_id, season_id),
-            cards.player_skins(nickname),
+            cards.player_skins(nickname) if ask_labs else asyncio.sleep(0, {}),
         )
     except NoRankedStatsError:
         view = await build_previous_view(client, nickname, user_id, season_id, buttons)
@@ -362,9 +362,10 @@ class Rank(commands.Cog):
 
     @handle_errors(user_message="랭크 정보를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def show(self, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int]):
+        ask_labs = cards.labs_allowed(interaction)
         # 첨부가 붙은 첫 응답 전송이 느려 로딩 카드를 먼저 보냄(장부 518)
         await account.show_card(self.client, interaction, nickname, uid, owner, "랭크 조회 중",
-                                lambda u: build_rank_view(self.client, nickname, user_id=u), fast_reply=0)
+                                lambda u: build_rank_view(self.client, nickname, user_id=u, ask_labs=ask_labs), fast_reply=0)
 
     rank_command.autocomplete('닉네임')(account.suggest_nickname)
 

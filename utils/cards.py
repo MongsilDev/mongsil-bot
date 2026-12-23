@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional, Sequence, Tuple
 
 import aiohttp
+from discord.ext import commands
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from utils import visual
@@ -40,6 +41,8 @@ ART_TIMEOUT = 1.5
 SKIN_TIMEOUT = 2.5
 ART_RETRY_SECONDS = 600
 _art: Dict[str, Tuple[float, Optional[bytes]]] = {}
+# 한 사람이 1분에 Labs로 조회하는 닉네임 수. /랭크, /결산, 닉네임 등록 뒤 조회의 합계
+_labs_names = commands.CooldownMapping.from_cooldown(10, 60, lambda interaction: interaction.user.id)
 
 # 메모리 상한 때문에 동시에 1장
 _pool = ThreadPoolExecutor(1, thread_name_prefix='cards')
@@ -63,6 +66,11 @@ async def character_art(code: int, skin: Optional[int] = None) -> Optional[bytes
 async def character_face(code: int, skin: Optional[int] = None) -> Optional[bytes]:
     key = CHARACTER_KEYS.get(code)
     return (skin and await labs_image(f'skin/{skin}.v2')) or (await labs_image(f'char/{key}.v2') if key else None)
+
+
+def labs_allowed(interaction) -> bool:
+    """Labs에 닉네임을 물어도 되는지. 한도를 넘으면 Labs 값 없이 카드를 만듦"""
+    return not _labs_names.update_rate_limit(interaction)
 
 
 async def player_skins(nickname: str) -> Dict[int, int]:

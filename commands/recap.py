@@ -68,7 +68,7 @@ def combo(c: Dict[str, Any]) -> Played:
     return Played(code, labs_tier.title_of(code, c['weaponName'], c['name']), c['n'], c['win'])
 
 
-async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = None) -> ui.LayoutView:
+async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = None, ask_labs: bool = True) -> ui.LayoutView:
     season = await get_ranked_season()
     if not season:
         raise APIError("시즌 정보를 가져올 수 없습니다.", "현재 시즌 정보를 가져올 수 없습니다.\n잠시 후 다시 시도해주세요.")
@@ -88,7 +88,7 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
     mmr, games = int(record.get('mmr', 0)), int(record.get('totalGames', 0))
     tier, _ = tier_and_place(record, user_rank)
     icon = TierSystem.get_tier_icon(tier)
-    labs, skins = await asyncio.gather(labs_recap(name), cards.player_skins(name))
+    labs, skins = await asyncio.gather(labs_recap(name), cards.player_skins(name)) if ask_labs else (None, {})
     # Labs가 아직 지난 시즌을 집계하고 있으면 쓰지 않음
     if labs and (not start or labs['from'] / 1000 < start.timestamp()):
         labs, skins = None, {}
@@ -135,8 +135,9 @@ class SeasonRecap(commands.Cog):
 
     @handle_errors(user_message=FAILED)
     async def show(self, interaction: discord.Interaction, nickname: str, uid: Optional[str], owner: Optional[int]):
+        ask_labs = cards.labs_allowed(interaction)
         await account.show_card(self.client, interaction, nickname, uid, owner, "시즌 결산 조회 중",
-                                lambda u: build_recap(self.client, nickname, u), fast_reply=0)
+                                lambda u: build_recap(self.client, nickname, u, ask_labs), fast_reply=0)
 
     recap_command.autocomplete('닉네임')(account.suggest_nickname)
 
