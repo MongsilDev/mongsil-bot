@@ -1215,8 +1215,13 @@ class Tournament(commands.Cog):
                     if not live_get(row['message_id']):
                         continue
                 await self.stop(row, stop_state(cid, link, current))
+        by = by or {}
+        # 이 열이 생기기 전의 연결이나 다른 운영자가 다시 연결한 채널
+        for cid, who in by.items():
+            if cid not in added:
+                db.execute("UPDATE result_links SET linked_by = ? WHERE channel_id = ? AND linked_by != ?", (who, cid, who))
         for cid, link in added.items():
-            copy_set(cid, self.guild_of(cid), *link, (by or {}).get(cid, 0))
+            copy_set(cid, self.guild_of(cid), *link, by.get(cid, 0))
             for row in boards_in(cid):
                 if (row['code'], row['grp']) != link:
                     await self.stop(row, 'replaced')

@@ -57,6 +57,13 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(len(c.sent) for c in channels), t.LIVE_PER_LINKER)
         self.assertEqual(len(other.sent), 1)
 
+    async def test_kept_link_gets_linker(self):
+        t.copy_set(101, 1, CODE, 'A')
+        add_board(self.ch1)
+        with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': '7', **link(101)}])):
+            await self.cog.sync_all()
+        self.assertEqual(db.execute("SELECT linked_by FROM result_links").fetchone()[0], 7)
+
     async def test_scrim_links_have_no_linker_limit(self):
         channels = [FakeChannel(1000 + i, FakeGuild(100 + i // 8)) for i in range(24)]
         cog = t.Tournament(FakeClient(*channels))
