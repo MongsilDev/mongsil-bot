@@ -267,6 +267,20 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(checked), ['u7', 'u9'])
         self.assertEqual((self.cog.resume, self.cog.errors), (0, 0))
 
+    async def test_result_cut_by_time_limit_is_sent_later(self):
+        self.enable((GUILD, 7))
+        sent = []
+
+        async def post(guild, channel_id, view):
+            sent.append(channel_id)
+            await asyncio.sleep(60 if len(sent) == 1 else 0)
+            return True
+        self.cog.post = post
+        with mock.patch.object(results, 'CHECK_LIMIT', 0.05):
+            for count in (1, 2, 2):
+                await self.poll(game(11))
+                self.assertEqual(len(sent), count)
+
     async def test_dashboard_shares_member_lookup(self):
         from web import server
         answer = asyncio.Event()

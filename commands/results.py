@@ -253,11 +253,17 @@ class Results(commands.Cog):
                     view = await result_layout(game.get('nickname') or feeds[0].nickname, game, await tier_after(self.client, uid, game))
                 if not result_feeds.mark(channel_id, members, game['gameId']):
                     continue
-                if wanted and not await self.post(guild, channel_id, view):
-                    # 다음 확인 때 이 게임부터 다시 전송
-                    result_feeds.unmark(channel_id, members, last)
-                    ready.remove(entry)
-                    continue
+                if wanted:
+                    sent = False
+                    try:
+                        sent = await self.post(guild, channel_id, view)
+                    finally:
+                        if not sent:
+                            # 다음 확인 때 이 게임부터 다시 전송
+                            result_feeds.unmark(channel_id, members, last)
+                    if not sent:
+                        ready.remove(entry)
+                        continue
                 entry[3] = game['gameId']
         return max((ended(g) for g in games), default=0.0)
 
