@@ -18,6 +18,9 @@ TIER_COLOURS = {
     '5': 0x4FC2B4, '6': 0xA78BDB, '7': 0x8C9BE8, '8': 0x5BB6E0, '9': 0xD9A24A, '10': 0xE84C7D,
 }
 
+# labs 티어 화면의 등급 색
+GRADE_COLOURS = {'S': 0xFF5C6C, 'A': 0xFFA94D, 'B': 0xFFD43B, 'C': 0x8CE99A, 'D': 0x74C0FC}
+
 # 명령어별 고정 색
 COLOURS = {
     'concurrent': 0x3BA55C,

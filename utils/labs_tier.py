@@ -1,0 +1,149 @@
+"""
+labs가 매시 집계한 실험체 티어와 조합 기록. 랭크 경기 집계라 출시 전 실험체는 없음
+"""
+import math
+import os
+import unicodedata
+from typing import Dict, List, NamedTuple, Optional, Tuple
+
+from utils import labs_cut
+
+TIER = os.environ.get('LABS_TIER', '../_data/labs/er-tier/tier.json')
+DUOS = os.environ.get('LABS_DUOS', '../_data/labs/er-tier/duos.json')
+
+# labs 실험체 상세 주소에 쓰는 무기 이름
+WEAPON_KEYS = {
+    1: 'glove', 2: 'tonfa', 3: 'bat', 4: 'whip', 5: 'highanglefire', 6: 'directfire', 7: 'bow', 8: 'crossbow', 9: 'pistol',
+    10: 'assaultrifle', 11: 'sniperrifle', 13: 'hammer', 14: 'axe', 15: 'onehandsword', 16: 'twohandsword', 18: 'dualsword',
+    19: 'spear', 20: 'nunchaku', 21: 'rapier', 22: 'guitar', 23: 'camera', 24: 'arcana', 25: 'vfarm',
+}
+
+# labs 조합 화면과 같은 기준. 순위 표준편차 2.3, 표본이 적은 조합을 당기는 값 500, 90% 구간
+PLACE_SD, PAIR_K, Z = 2.3, 500, 1.645
+MATES = 3
+
+
+class Combo(NamedTuple):
+    char: int
+    weapon: int
+    key: str
+    name: str
+    weapon_name: str
+    label: str
+    grade: str
+    games: int
+    place: float
+    win: float
+    pick: float
+    caution: str
+
+    @property
+    def title(self) -> str:
+        return f'{self.weapon_name} {self.name}'
+
+    @property
+    def path(self) -> str:
+        weapon = WEAPON_KEYS.get(self.weapon)
+        return f'/er/tier/{self.key.lower()}-{weapon}' if weapon else '/er/tier'
+
+
+class Mate(NamedTuple):
+    key: str
+    name: str
+    weapon_name: str
+    gain: float
+
+
+_built: Dict[str, tuple] = {}
+
+
+def fold(text: str) -> str:
+    """띄어쓰기와 대소문자를 무시하고, 조합 중인 글자도 앞부분으로 찾게 자모로 풀어냄"""
+    return ''.join(unicodedata.normalize('NFKD', text).casefold().split())
+
+
+def _views(data: dict) -> List[dict]:
+    """labs 티어 화면의 기본 탭과 같은 순서. 기록이 모인 가장 새 패치, 그다음 나머지 패치"""
+    patches = [v for v in data.get('views') or [] if str(v.get('id', '')).startswith('patch-')]
+    return sorted(patches, key=lambda v: not v.get('ready'))
+
+
+def combos() -> List[Combo]:
+    """게임 수가 많은 순서. 자료가 없으면 빈 목록"""
+    data = labs_cut.read(TIER)
+    if not data:
+        return []
+    if _built.get('tier', (None,))[0] is not data:
+        rule = data.get('rule') or {}
+        thin, few = rule.get('thin', 30), rule.get('few', 10)
+        found: Dict[Tuple[int, int], Combo] = {}
+        for view in _views(data):
+            for c in view['combos']:
+                # 기록이 모이기 전 패치에 새로 나온 실험체는 그 패치 기록으로 채움
+                found.setdefault((c['char'], c['weapon']), Combo(
+                    c['char'], c['weapon'], c['key'], c['name'], c['weaponName'], view['label'], c['grade'], c['n'], c['place'],
+                    c['win'], c['pick'], '기록 적음' if c['n'] < thin else '소수 유저' if c['ep'] < few else ''))
+        _built['tier'] = (data, sorted(found.values(), key=lambda c: -c.games))
+    return _built['tier'][1]
+
+
+def weapons_of(char: int) -> List[Combo]:
+    return [c for c in combos() if c.char == char]
+
+
+def search(text: str) -> List[Combo]:
+    """실험체 이름이 맞는 순서. 무기와 이름은 어느 쪽을 먼저 써도 됨"""
+    query, words = fold(text), [fold(w) for w in text.split()]
+    ranked = []
+    for c in combos():
+        name, weapon = fold(c.name), fold(c.weapon_name)
+        both = (weapon + name, name + weapon)
+        if query in both or query == name:
+            rank = 0
+        elif name.startswith(query):
+            rank = 1
+        elif any(b.startswith(query) for b in both):
+            rank = 2
+        elif any(query in b for b in both) or all(w in both[0] for w in words):
+            rank = 3
+        else:
+            continue
+        ranked.append((rank, c))
+    return [c for _, c in sorted(ranked, key=lambda r: r[0])]
+
+
+def find(text: str) -> Optional[Combo]:
+    """한 실험체로 좁혀질 때만 그 실험체의 가장 많이 쓰는 무기"""
+    found = search(text)
+    if not found:
+        return None
+    query = fold(text)
+    exact = [c for c in found if query in (fold(c.name), fold(c.weapon_name + c.name), fold(c.name + c.weapon_name))]
+    chosen = exact or found
+    return chosen[0] if len({c.char for c in chosen}) == 1 else None
+
+
+def other_weapons(text: str) -> List[Combo]:
+    """쓰지 않는 무기를 붙여 입력했을 때 그 실험체의 무기 목록"""
+    query = fold(text)
+    for weapon in {fold(c.weapon_name) for c in combos()}:
+        if query.startswith(weapon) or query.endswith(weapon):
+            name = query.removeprefix(weapon) if query.startswith(weapon) else query.removesuffix(weapon)
+            found = [c for c in combos() if fold(c.name) == name]
+            if found:
+                return found
+    return []
+
+
+def mates(combo: Combo) -> Tuple[List[Mate], str]:
+    """같이하면 순위가 높은 실험체와 집계한 시즌. 기록이 충분하고 차이가 뚜렷한 조합만"""
+    data = labs_cut.read(DUOS)
+    if not data:
+        return [], ''
+    who = data['who']
+    me = next((i for i, w in enumerate(who) if (w['char'], w['weapon']) == (combo.char, combo.weapon)), None)
+    found = []
+    for a, b, n, _, diff in data['duos']:
+        if me in (a, b) and n >= data['min'] and -diff > Z * PLACE_SD / math.sqrt(n + PAIR_K):
+            found.append((diff, b if a == me else a))
+    return [Mate(who[i]['key'], who[i]['name'], who[i]['weaponName'], -diff) for diff, i in sorted(found)[:MATES]], data['season']

@@ -19,7 +19,7 @@ from utils.api_client import api_client
 from utils.app_emojis import CHARACTER_KEYS
 from utils.config import config
 from utils.logging_config import get_logger
-from utils.visual import COLOURS, KST, TIER_COLOURS, _hex as rgb, _mix as mix
+from utils.visual import COLOURS, GRADE_COLOURS, KST, TIER_COLOURS, _hex as rgb, _mix as mix
 
 logger = get_logger('카드')
 
@@ -54,24 +54,26 @@ async def render(draw: Callable[..., bytes], *args) -> Optional[bytes]:
 
 
 async def character_art(code: int) -> Optional[bytes]:
-    """labs에 있는 실험체 그림. 실패하면 10분 동안 다시 받지 않음"""
     key = CHARACTER_KEYS.get(code)
-    if not key:
-        return None
-    until, data = _art.get(key, (0.0, None))
+    return await labs_image(f'half/{key}.v1') if key else None
+
+
+async def labs_image(name: str) -> Optional[bytes]:
+    """labs에 있는 실험체 그림. 실패하면 10분 동안 다시 받지 않음"""
+    until, data = _art.get(name, (0.0, None))
     if data or time.monotonic() < until:
         return data
     try:
         session = await api_client.get_session()
-        async with session.get(f"{config.labs_url}/img/er/half/{key}.v1.webp",
+        async with session.get(f"{config.labs_url}/img/er/{name}.webp",
                                timeout=aiohttp.ClientTimeout(total=ART_TIMEOUT)) as response:
             if response.status == 200 and response.content_type.startswith('image/'):
                 data = await response.read()
             else:
-                logger.warning(f"실험체 그림 없음: {key} {response.status} {response.content_type}")
+                logger.warning(f"실험체 그림 없음: {name} {response.status} {response.content_type}")
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        logger.warning(f"실험체 그림 받기 실패: {key} {type(e).__name__}")
-    _art[key] = (time.monotonic() + ART_RETRY_SECONDS, data)
+        logger.warning(f"실험체 그림 받기 실패: {name} {type(e).__name__}")
+    _art[name] = (time.monotonic() + ART_RETRY_SECONDS, data)
     return data
 
 
@@ -125,6 +127,15 @@ class Card:
     def dot(self, x: float, y: float, radius: float, colour) -> None:
         self.shape(colour, lambda d, at: d.ellipse((*at(x - radius, y - radius), *at(x + radius, y + radius)), fill=255),
                    (x - radius - 1, y - radius - 1, x + radius + 1, y + radius + 1))
+
+    def circle(self, x: float, y: float, radius: float, data: bytes) -> None:
+        """그림을 원 안에 맞춤"""
+        size = px(x + radius) - px(x - radius)
+        face = Image.open(io.BytesIO(data)).convert('RGBA').resize((size, size), Image.Resampling.LANCZOS)
+        mask = Image.new('L', (size * 3, size * 3), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, size * 3 - 1, size * 3 - 1), fill=255)
+        mask = mask.resize((size, size), Image.Resampling.BOX)
+        self.image.paste(face, (px(x - radius), px(y - radius)), ImageChops.multiply(face.getchannel('A'), mask))
 
     def bytes(self, kind: str = 'PNG') -> bytes:
         out = io.BytesIO()
@@ -181,6 +192,41 @@ def rank_card(nickname: str, tier: str, icon: str, mmr: int, line: str, ratio: O
                          else (mix(low, base, .17), mix(low, INK, .75)))
             card.rounded(x, 352, x + cell, 396, 8, fill)
             card.text(x + cell / 2, 385, str(place), 32, ink, align='m')
+    return card.bytes('WEBP')
+
+
+def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], season: str,
+                   mates: Sequence[Tuple[str, str, str, Optional[bytes]]], art: Optional[bytes]) -> bytes:
+    """mates는 무기, 이름, 순위 차이 문구, 얼굴 그림"""
+    base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
+    bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
+    soft, top = mix(bg, INK, .80), 362
+    card = Card(664 if mates else top, bg)
+    if art:
+        _paste_art(card, art, top)
+    card.text(W - 24, 40, BRAND, 22, mix(bg, INK, .75), 'Medium', 'r')
+    card.text(PAD, 54, line, 30, soft, 'Medium', limit=440)
+    card.text(PAD, 120, title, 52, limit=400)
+    width = card.text(PAD - 4, 226, grade, 106, tint, 'ExtraBold')
+    card.text(PAD + 8 + width, 226, '티어', 36)
+    x = float(PAD)
+    for name, value in stats:
+        label = card.text(x, 282, name, 28, soft, 'Medium')
+        x += max(label, card.text(x, 328, value, 40)) + 32
+    if mates:
+        dim = mix(low, INK, .80)
+        card.rect(0, top, W, 664, low)
+        card.text(PAD, 410, '같이하면 순위가 높은 실험체', 28, dim, 'Medium')
+        card.text(W - PAD, 410, season, 28, dim, 'Medium', 'r')
+        cell = (W - PAD * 2) / len(mates)
+        for i, (weapon, name, gain, face) in enumerate(mates):
+            x = PAD + cell * (i + .5)
+            card.dot(x, 482, 47, mix(low, base, .25))
+            if face:
+                card.circle(x, 482, 47, face)
+            card.text(x, 564, weapon, 28, dim, 'Medium', 'm', limit=cell - 8)
+            card.text(x, 598, name, 28, dim, 'Medium', 'm', limit=cell - 8)
+            card.text(x, 640, gain, 32, align='m')
     return card.bytes('WEBP')
 
 

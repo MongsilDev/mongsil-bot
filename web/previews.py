@@ -22,6 +22,7 @@ updated_at = 0.0
 
 async def _build(client) -> bool:
     """시즌을 조회하지 못하면 그리지 않고 False"""
+    from commands.character import CharacterView
     from commands.concurrent import concurrent_data, create_concurrent_layout, get_current_player_count
     from commands.info import create_bot_info_layout
     from commands.playtime import create_playtime_card, get_playtime_info
@@ -29,6 +30,7 @@ async def _build(client) -> bool:
     from commands.ranking import PaginationView, get_ranking_info
     from commands.rating import create_rating_layout, tier_cuts
     from utils import labs_cut
+    from utils.labs_tier import combos
     from commands.season import create_season_layout, fetch_patch_notes, get_ranked_season, get_season_info
     from commands.account import account_view
     from commands.settings import SettingsView
@@ -79,6 +81,10 @@ async def _build(client) -> bool:
         stats = leader and await get_playtime_info(client, leader)
         return stats and {'input': leader, 'html': render_view(await create_playtime_card(stats))}
 
+    async def character():
+        combo = next(iter(combos()), None)
+        return combo and {'input': combo.title, 'html': render_view(await CharacterView(combo).build())}
+
     async def season_card():
         info = await get_season_info()
         if info:
@@ -122,7 +128,7 @@ async def _build(client) -> bool:
 
     # bser API 부담을 나누려고 순서대로 실행
     for name, make in [
-        ('랭크', rank), ('랭킹', ranking), ('이터컷', rating), ('플탐', playtime), ('시즌', season_card),
+        ('랭크', rank), ('랭킹', ranking), ('이터컷', rating), ('플탐', playtime), ('실험체', character), ('시즌', season_card),
         ('동접', concurrent), ('대회', tournament), ('계정', account), ('정보', info), ('설정', settings),
         ('강아지', animal('https://api.thedogapi.com/v1/images/search', '강아지')),
         ('고양이', animal('https://api.thecatapi.com/v1/images/search', '고양이')),
