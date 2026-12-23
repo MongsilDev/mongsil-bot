@@ -1,3 +1,4 @@
+import asyncio
 import time
 import unittest
 from datetime import datetime, timezone
@@ -250,6 +251,41 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         blocked.send.reset_mock()
         self.assertFalse(await post(guild, 300, discord.ui.LayoutView()))
         blocked.send.assert_not_awaited()
+
+    async def test_slow_account_does_not_hold_other_accounts(self):
+        self.enable((GUILD, 7), (OTHER, 9))
+        checked = []
+
+        async def check(uid, feeds):
+            checked.append(uid)
+            await asyncio.sleep(60 if uid == 'u7' else 0)
+            return time.time()
+        self.cog.check = check
+        with mock.patch.object(results, 'CHECK_LIMIT', 0.01):
+            await self.cog.poll()
+            await self.cog.poll()
+        self.assertEqual(sorted(checked), ['u7', 'u9'])
+        self.assertEqual((self.cog.resume, self.cog.errors), (0, 0))
+
+    async def test_dashboard_shares_member_lookup(self):
+        from web import server
+        answer = asyncio.Event()
+
+        async def fetch(uid):
+            await answer.wait()
+            return uid
+        guild = SimpleNamespace(id=GUILD, fetch_member=mock.AsyncMock(side_effect=fetch))
+        waiting = [asyncio.create_task(server.lookup_member(guild, uid)) for uid in (5, 5, 5, 6)]
+        await asyncio.sleep(0)
+        waiting[0].cancel()
+        await asyncio.sleep(0)
+        answer.set()
+        self.assertEqual(await asyncio.gather(*waiting[1:]), [5, 5, 6])
+        self.assertEqual(guild.fetch_member.await_count, 2)
+        await asyncio.sleep(0)
+        self.assertEqual(server.lookups, {})
+        await server.lookup_member(guild, 5)
+        self.assertEqual(guild.fetch_member.await_count, 3)
 
     async def test_dashboard_turns_channels_on_and_off(self):
         from web import server

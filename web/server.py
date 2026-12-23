@@ -90,6 +90,7 @@ guild_cache: dict[int, tuple[float, list]] = {}
 guild_info_cache: dict[int, tuple[float, dict]] = {}
 refreshing: set = set()
 background: set = set()
+lookups: dict[tuple[int, int], asyncio.Task] = {}
 
 env = jinja2.Environment(
     loader=jinja2.FileSystemLoader(ROOT / 'templates'),
@@ -692,6 +693,15 @@ def require_manager(member: discord.Member) -> None:
         raise web.HTTPForbidden(text='권한 없음')
 
 
+async def lookup_member(guild: discord.Guild, user_id: int) -> discord.Member:
+    # 디스코드는 멤버 조회 횟수를 서버마다 제한. 저장을 여러 번 보내도 결과 알림의 조회를 막지 않도록 겹친 조회는 하나로 합침
+    key = (guild.id, user_id)
+    if (task := lookups.get(key)) is None:
+        task = lookups[key] = asyncio.create_task(guild.fetch_member(user_id))
+        task.add_done_callback(lambda _: lookups.pop(key, None))
+    return await asyncio.shield(task)
+
+
 async def verify_manager(request: web.Request, guild: discord.Guild) -> discord.Member | None:
     """설정 저장 직전에 봇 토큰으로 권한을 다시 확인. 서버 목록 캐시가 늦게 갱신돼도 권한을 잃은 유저의 저장은 거부됨.
     소유자는 조회 없이 None을 반환"""
@@ -699,7 +709,7 @@ async def verify_manager(request: web.Request, guild: discord.Guild) -> discord.
     if guild.owner_id == user_id:
         return None
     try:
-        member = await guild.fetch_member(user_id)
+        member = await lookup_member(guild, user_id)
     except discord.NotFound:
         raise web.HTTPForbidden(text='권한 없음')
     require_manager(member)
@@ -868,7 +878,7 @@ async def server_detail(request: web.Request):
     guild = await managed_guild(request)
     uid = request['session']['user_id']
     try:
-        viewer = None if guild.owner_id == uid else guild.get_member(uid) or await guild.fetch_member(uid)
+        viewer = None if guild.owner_id == uid else guild.get_member(uid) or await lookup_member(guild, uid)
     except discord.NotFound:
         raise web.HTTPNotFound()
     if viewer:

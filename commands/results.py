@@ -1,6 +1,7 @@
 """
 /결과알림을 켠 멤버의 랭크 게임 결과를 관리자가 켠 채널에 올림
 """
+import asyncio
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +28,8 @@ logger = get_logger('경기 결과')
 # 봇이 멈춘 동안 끝난 게임의 게시 한도
 RECENT = 3600
 MAX_PAUSE = 600
+# 한 계정의 확인이 길어져도 다른 서버의 결과가 밀리지 않게 하는 시간 제한
+CHECK_LIMIT = 300
 NO_CHANNEL = "이 서버에는 경기 결과를 켠 채널이 없습니다.\n서버 관리자에게 /설정에서 켜 달라고 요청해주세요."
 SAVE_FAILED = "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."
 
@@ -195,9 +198,12 @@ class Results(commands.Cog):
             if uid is None or self.due.get(uid, 0.0) > now:
                 return
             self.due[uid] = now + 900
-            last = await self.check(uid, watched[uid])
+            async with asyncio.timeout(CHECK_LIMIT):
+                last = await self.check(uid, watched[uid])
             self.due[uid] = now + (3600 if last is None else interval(last))
             self.errors = 0
+        except TimeoutError:
+            logger.warning(f"결과 알림 확인 시간 초과: {uid}")
         except (APIError, ServiceDownError) as e:
             self.errors += 1
             self.resume = now + min(MAX_PAUSE, 30 * 2 ** self.errors)
