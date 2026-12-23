@@ -56,6 +56,9 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
                 await cog.sync_all()
         self.assertEqual(sum(len(c.sent) for c in channels), t.LIVE_PER_LINKER)
         self.assertEqual(len(other.sent), 1)
+        # 관리 화면으로 다 켠 사람은 /대회로도 더 켤 수 없음
+        self.assertIn(f"{t.LIVE_PER_LINKER}개까지", t.live_limit(300, 7))
+        self.assertIsNone(t.live_limit(300, 8))
         # 자리가 나면 한도에 막혔던 연결도 켜짐
         t.live_drop(channels[0].sent[0][0])
         with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=links)):

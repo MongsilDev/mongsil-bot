@@ -578,20 +578,26 @@ def live_limit(guild_id: int, user_id: int, ignore: Tuple[int, ...] = ()) -> Opt
     if sum(r['guild_id'] == guild_id for r in rows) >= LIVE_PER_GUILD:
         return (f"이 서버에서는 자동 갱신을 {LIVE_PER_GUILD}개까지 켤 수 있습니다.\n"
                 "Labs 관리 화면에서 다른 채널의 연결을 해제한 뒤 다시 시도해주세요.")
-    if user_id and sum(r['started_by'] == user_id for r in rows) >= LIVE_PER_USER:
-        return (f"자동 갱신은 한 사람이 {LIVE_PER_USER}개까지 켤 수 있습니다.\n"
+    mine = user_id and sum(r['started_by'] == user_id for r in rows) >= LIVE_PER_USER
+    if mine or user_id and person_full(user_id, ignore):
+        return (f"자동 갱신은 한 사람이 {LIVE_PER_USER if mine else LIVE_PER_LINKER}개까지 켤 수 있습니다.\n"
                 "Labs 관리 화면에서 다른 채널의 연결을 해제한 뒤 다시 시도해주세요.")
     if len(rows) >= LIVE_TOTAL:
         return "지금은 자동 갱신을 더 켤 수 없습니다.\n잠시 후 다시 시도해주세요."
     return None
 
 
-def linker_full(channel_id: int, ignore: Tuple[int, ...] = ()) -> bool:
-    """이 채널을 연결한 사람의 채널에서 갱신 중인 보드가 LIVE_PER_LINKER개인지"""
-    rows = db.execute("SELECT b.message_id FROM live_boards b JOIN result_links l ON l.channel_id = b.channel_id "
-                      "WHERE l.linked_by != 0 AND l.linked_by = (SELECT linked_by FROM result_links WHERE channel_id = ?)",
-                      (channel_id,))
+def person_full(user_id: int, ignore: Tuple[int, ...] = ()) -> bool:
+    """이 사람이 연결한 채널과 /대회로 켠 채널에서 갱신 중인 보드가 LIVE_PER_LINKER개인지"""
+    rows = db.execute("SELECT b.message_id FROM live_boards b LEFT JOIN result_links l ON l.channel_id = b.channel_id "
+                      "WHERE b.started_by = ? OR l.linked_by = ?", (user_id, user_id))
     return sum(r['message_id'] not in ignore for r in rows) >= LIVE_PER_LINKER
+
+
+def linker_full(channel_id: int, ignore: Tuple[int, ...] = ()) -> bool:
+    """이 채널을 연결한 사람이 더 켤 수 없는지. 스크림봇이 한 연결은 연결한 사람이 0"""
+    row = db.execute("SELECT linked_by FROM result_links WHERE channel_id = ?", (channel_id,)).fetchone()
+    return bool(row and row['linked_by']) and person_full(row['linked_by'], ignore)
 
 
 def missing_perms(perms: discord.Permissions, thread: bool = False) -> List[str]:
