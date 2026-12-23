@@ -54,6 +54,11 @@ class SkinArtTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.dict('os.environ', LABS_BOT_TOKEN='t'), \
              mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(side_effect=aiohttp.ClientError)):
             self.assertEqual(await cards.player_skins('Foo'), {})
+        response = mock.MagicMock(status=200, json=mock.AsyncMock(return_value={'skins': None}))
+        response.__aenter__.return_value = response
+        with mock.patch.dict('os.environ', LABS_BOT_TOKEN='t'), \
+             mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(return_value=mock.Mock(get=mock.Mock(return_value=response)))):
+            self.assertEqual(await cards.player_skins('Foo'), {})
 
 
 class ImageCardTest(unittest.IsolatedAsyncioTestCase):

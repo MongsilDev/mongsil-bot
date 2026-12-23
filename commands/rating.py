@@ -122,7 +122,8 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
 
     if ranked:
         text, chart = await _spread(ranked, *(t[5] for t in tiers))
-        children += [ui.Separator(), ui.TextDisplay(text)]
+        if text:
+            children += [ui.Separator(), ui.TextDisplay(text)]
         charts.append(('cut_spread.png', chart))
     view.add_item(ui.Container(*children, accent_colour=visual.colour('cut')))
     for name, data in charts:

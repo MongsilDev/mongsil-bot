@@ -79,7 +79,7 @@ async def player_skins(nickname: str) -> Dict[int, int]:
         async with session.get(f"{config.labs_api_url}/api/bot/skins", params={'n': nickname}, headers={'x-bot-token': token},
                                timeout=aiohttp.ClientTimeout(total=SKIN_TIMEOUT)) as response:
             if response.status == 200:
-                return {int(code): int(skin) for code, skin in (await response.json())['skins'].items()}
+                return {int(code): int(skin) for code, skin in dict((await response.json())['skins']).items()}
             if response.status != 404:
                 logger.warning(f"Labs 스킨 응답 {response.status}")
     except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, ValueError) as e:
@@ -252,8 +252,11 @@ def recent_card(icon: str, start: int, games: Sequence[Tuple[int, int]],
             _curve(card, visual._smooth(points), tint)
             card.dot(*points[-1], 8, INK)
             for value, y in ((high, 96), (least, 190)):
+                # 지금 RP는 위 카드에 있음
+                if value == values[-1]:
+                    continue
                 half = card.width(f'{value:,}', LABEL) / 2
-                at = points[-1 if value == values[-1] else values.index(value)][0]
+                at = points[values.index(value)][0]
                 card.text(min(max(at, PAD + half), W - PAD - half), y, f'{value:,}', LABEL, dim, align='m')
         gap = 8
         cell = (W - PAD * 2 - gap * (columns - 1)) / columns
