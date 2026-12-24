@@ -9,7 +9,7 @@ from discord import app_commands
 from typing import Any, Dict, List, Optional, Tuple
 from client import ERClient
 
-from commands.rating import board_cuts
+from commands.rating import current_cuts
 from commands.season import get_ranked_season, previous_ranked_season
 from utils.config import config, labs_link
 from utils.layouts import send_card, CooldownLayoutView
@@ -264,7 +264,7 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
     cuts = (None, None)
     if (rank_server(user_rank) == RANKING_SERVER
             and int(stats.get('mmr', 0)) >= TierSystem.TIERS["미스릴"]["base"]):
-        cuts = board_cuts(season_id)
+        cuts = current_cuts(season_id)
 
     card = (nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
     view = await create_rank_card(*card, skins) or create_rank_layout(*card)
@@ -310,15 +310,20 @@ async def tier_snapshot(client: ERClient, nickname: str) -> Optional[Dict[str, A
     if not season:
         raise APIError("시즌 정보를 가져올 수 없습니다.", "현재 시즌 정보를 가져올 수 없습니다.")
     season_id, _ = season
-    user_id = await client.get_user_nickname(nickname)
-    if not user_id:
-        return None
-    try:
-        stats, user_rank, games = await asyncio.gather(
-            fetch_user_stats_solo(client, user_id, season_id, ttl=60),
-            fetch_user_rank(client, user_id, season_id, ttl=60),
-            _recent_games(client, user_id),
+
+    async def load(uid: Optional[str]):
+        uid = uid or await client.get_user_nickname(nickname)
+        return uid and await asyncio.gather(
+            fetch_user_stats_solo(client, uid, season_id, ttl=60),
+            fetch_user_rank(client, uid, season_id, ttl=60),
+            _recent_games(client, uid),
         )
+
+    try:
+        found = await account.with_account(client, None, nickname, None, load)
+        if not found:
+            return None
+        stats, user_rank, games = found
     except NotFoundError:
         # 이번 시즌 랭크 게임이 없는 유저
         stats, user_rank, games = {'nickname': nickname, 'mmr': 0}, None, None

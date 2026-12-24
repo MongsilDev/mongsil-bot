@@ -21,11 +21,11 @@ from utils.tier_system import TierSystem
 
 logger = get_logger('레이팅')
 
-def board_cuts(season_id: int) -> Tuple[Optional[int], ...]:
-    """labs가 정각에 받은 순위표의 300등과 1000등 RP. 시즌 초 순위권 점수가 RANKED_GATE보다 낮으면 GATE가 실제 컷"""
+def current_cuts(season_id: int) -> Tuple[Optional[int], ...]:
+    """/이터컷과 labs가 표시하는 이터니티와 데미갓 컷. 시즌 초 순위권 점수가 RANKED_GATE보다 낮으면 GATE가 실제 컷"""
     tiers = (labs_cut.cut(season_id) or {}).get('tiers') or {}
-    boards = (tiers.get(key, {}).get('board') for key in ('eternity', 'demigod'))
-    return tuple(max(int(b), TierSystem.RANKED_GATE) if b else None for b in boards)
+    cuts = (tiers.get(key, {}).get('cut') for key in ('eternity', 'demigod'))
+    return tuple(max(int(c), TierSystem.RANKED_GATE) if c else None for c in cuts)
 
 
 def _day_ago(history, index: int) -> Optional[int]:
@@ -229,7 +229,7 @@ async def compare(client: ERClient, season_id: int, interaction: discord.Interac
     # labs 진단 칸은 0~20000만 받음
     query = f"?rp={mmr}" if 0 < mmr <= 20000 else ""
     view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 이터컷 예측",
-                                         url=labs_link(f"/er/cut{query}#check-h", "cut"))))
+                                         url=labs_link(f"/er/cut{query}#my-rp", "cut"))))
     await interaction.followup.send(view=view, files=visual.files_of(view), ephemeral=True)
 
 

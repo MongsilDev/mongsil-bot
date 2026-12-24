@@ -26,7 +26,7 @@ class RankCardTest(unittest.IsolatedAsyncioTestCase):
                                      fetch_user_stats_solo=mock.AsyncMock(return_value={'mmr': mmr}),
                                      fetch_user_rank=mock.AsyncMock(), fetch_recent_ranked=mock.AsyncMock(),
                                      rank_server=mock.Mock(return_value=server),
-                                     board_cuts=mock.Mock(return_value=(9000, 8000)), create_rank_card=mock.AsyncMock()):
+                                     current_cuts=mock.Mock(return_value=(9000, 8000)), create_rank_card=mock.AsyncMock()):
                 await rank.build_rank_view(None, 'foo', buttons=False, user_id='1')
                 self.assertEqual(rank.create_rank_card.call_args.args[4], expected)
 

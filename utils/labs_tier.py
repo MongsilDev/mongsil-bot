@@ -190,7 +190,7 @@ def mates(combo: Combo) -> Tuple[List[Mate], str]:
     found = []
     for a, b, n, place, diff in data['duos']:
         if me in (a, b) and n >= data['min'] and -diff > SURE * PLACE_SD / math.sqrt(n + PAIR_K):
-            found.append((diff, place, b if a == me else a))
-    best = sorted(sorted(found)[:MATES], key=lambda f: f[1])
+            found.append((diff, b if a == me else a, place))
+    best = sorted(sorted(found)[:MATES], key=lambda f: f[2])
     return [Mate(who[i]['key'], title_of(who[i]['char'], who[i]['weaponName'], who[i]['name']), place)
-            for _, place, i in best], data['season']
+            for _, i, place in best], data['season']

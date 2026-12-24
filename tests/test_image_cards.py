@@ -190,7 +190,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
             season.SeasonInfo(43, now + timedelta(days=start), now + timedelta(days=end), '정규 시즌 13'), notes)
         view = await card(-30, 40, [note('13.1', -30), note('13.2', -10)])
         self.assertEqual(sizes(view), {'season.webp': (2160, 912)})
-        coming = now + timedelta(days=4)
+        coming = season.expected_patches([note('13.1', -30), note('13.2', -10)], now + timedelta(days=40))[0].applied
         with mock.patch.object(cards, 'season_card', broken):
             fallback = text(await card(-30, 40, [note('13.1', -30), note('13.2', -10)]))
             self.assertIn('**40**일 남음', fallback)

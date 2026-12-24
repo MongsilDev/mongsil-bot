@@ -15,6 +15,19 @@ def listing(*rows):
     return {'code': 200, 'data': [PRE, *rows]}
 
 
+class ExpectedPatchTest(unittest.TestCase):
+    def days(self, *applied):
+        known = [season.PatchNote(f'13.{i}', datetime(*day, 11, tzinfo=KST), '') for i, day in enumerate(applied, 1)]
+        return [(p.version, f'{p.applied:%m-%d}') for p in season.expected_patches(known, datetime(2027, 2, 18, 9, tzinfo=KST))]
+
+    def test_every_other_thursday(self):
+        self.assertEqual(self.days((2027, 1, 7)), [('13.2', '01-21'), ('13.3', '02-04')])
+
+    def test_patch_moved_off_thursday(self):
+        # 13.4는 12월 25일 휴일 때문에 수요일인 12월 23일에 적용
+        self.assertEqual(self.days((2026, 12, 23)), [('13.2', '01-07'), ('13.3', '01-21'), ('13.4', '02-04')])
+
+
 class SeasonChangeTest(unittest.IsolatedAsyncioTestCase):
     """11-12 09:00 정규 시즌 12가 끝나고 Pre-Season22 행이 늦게 생겨도 랭크는 시즌 41을 씀"""
 

@@ -40,15 +40,15 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
     def test_other_season_is_ignored(self):
         self.write(FIXTURE)
         self.assertIsNone(labs_cut.cut(43))
-        self.assertEqual(rating.board_cuts(43), (None, None))
+        self.assertEqual(rating.current_cuts(43), (None, None))
 
     def test_boards_come_from_file(self):
         gate = rating.TierSystem.RANKED_GATE
         for eternity, demigod, expected in ((gate + 700, gate + 100, (gate + 700, gate + 100)),
                                             (gate + 50, gate - 400, (gate + 50, gate)), (gate, None, (gate, None))):
             with self.subTest(eternity=eternity, demigod=demigod):
-                self.write({**FIXTURE, 'tiers': {'eternity': {'board': eternity}, 'demigod': {'board': demigod}}})
-                self.assertEqual(rating.board_cuts(41), expected)
+                self.write({**FIXTURE, 'tiers': {'eternity': {'cut': eternity}, 'demigod': {'cut': demigod}}})
+                self.assertEqual(rating.current_cuts(41), expected)
 
     def test_hourly_history(self):
         now = time.time()

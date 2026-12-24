@@ -249,7 +249,8 @@ def expected_patches(known: Sequence[PatchNote], end: datetime) -> List[PatchNot
     last = known[-1]
     major, minor = last.version.split('.')
     out = []
-    when, n = last.applied + timedelta(days=14), int(minor) + 1
+    # 13.4(2026-12-23)처럼 공휴일로 하루 당긴 패치 뒤에도 목요일로 예상
+    when, n = last.applied + timedelta(days=14 + (3 - last.applied.weekday())), int(minor) + 1
     while when.date() < end.date():
         out.append(PatchNote(f"{major}.{n}", when, PATCH_NOTES_URL))
         when, n = when + timedelta(days=14), n + 1
@@ -279,7 +280,8 @@ async def create_season_layout(season_info: Optional[SeasonInfo], patches: Seque
 
     left = (end.date() - now.date()).days
     if now < start:
-        head = (str((start.date() - now.date()).days), "일 뒤 시작")
+        until = (start.date() - now.date()).days
+        head = (str(until), "일 뒤 시작") if until else ("오늘 시작", "")
     elif now >= end:
         head = ("시즌 종료", "")
     else:
