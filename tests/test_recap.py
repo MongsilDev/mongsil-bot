@@ -48,7 +48,9 @@ class RecapTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m[:3] for m in args[11]], [('활 나딘', '300게임', '승률 11%'), ('현우', '52게임', '승률 21%')])
         self.art.assert_awaited_once_with(6, 1006002)
         self.assertEqual(list(visual.attached(view)), ['recap.webp'])
-        self.assertEqual([b.label for b in view.walk_children() if isinstance(b, discord.ui.Button)], ['Labs 시즌 결산'])
+        button, = (b for b in view.walk_children() if isinstance(b, discord.ui.Button))
+        self.assertEqual(button.label, 'Labs 전적')
+        self.assertIn('/er/search?n=Foo&', button.url)
 
     async def test_without_labs(self):
         view = await self.build(None, end=NOW - timedelta(days=1))

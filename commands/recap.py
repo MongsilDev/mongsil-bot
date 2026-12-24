@@ -120,8 +120,8 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
         view.add_item(ui.Container(ui.TextDisplay(layout_text(head, name, tier, mmr, stats, most)),
                                    accent_colour=visual.tier_colour(icon)))
     if labs:
-        view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 시즌 결산",
-                                             url=labs_link(f"/er/search/season?n={quote(name)}", "recap"))))
+        view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 전적",
+                                             url=labs_link(f"/er/search?n={quote(name)}", "recap"))))
     return view
 
 
