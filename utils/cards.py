@@ -367,7 +367,7 @@ def ranking_card(title: str, notes: Sequence[str], rows: Sequence[Standing], lea
     # 순위 변동 기록은 상위 100명뿐이라 그 아래에서는 네 자리 순위까지 변동 자리를 씀
     large = max(r.rank for r in rows) > 99
     changed = max(card.width(r.change.lstrip('▲▼'), LABEL) + 14 * r.change.startswith(('▲', '▼')) for r in rows)
-    right = 36 if not large else 38 if changed else 48
+    right = 36 if tiers or not large else 38 if changed else 48
     face = side + max(92, right + 26 + changed)
     for i, r in enumerate(rows):
         y = head + line * i
