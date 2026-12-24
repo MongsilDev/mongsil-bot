@@ -29,7 +29,7 @@ from utils.tier_system import TierSystem
 logger = get_logger('시즌 결산')
 
 LABS_TIMEOUT = 6
-# 다른 서버 게임이 이 비율과 이 게임 수를 모두 넘으면 공식 기록만 표시. Labs는 매시 집계라 방금 끝난 게임이 빠질 수 있음
+# 다른 서버 게임이 절반을 넘거나, 이 비율과 이 게임 수를 모두 넘으면 공식 기록만 표시. Labs는 매시 집계라 방금 끝난 게임이 빠질 수 있음
 OTHER_SHARE, LATE_GAMES = .1, 5
 FAILED = "시즌 결산을 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
 
@@ -95,7 +95,7 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
     if labs and (not start or labs['from'] / 1000 < start.timestamp()):
         labs, skins = None, {}
     # Labs 기록은 아시아1 게임뿐이라 다른 서버 게임이 많으면 게임 수와 맞지 않음
-    if labs and games - labs['n'] > max(games * OTHER_SHARE, LATE_GAMES):
+    if labs and (labs['n'] * 2 < games or games - labs['n'] > max(games * OTHER_SHARE, LATE_GAMES)):
         labs = None
     head = f"{season_name} {'진행 중' if end and datetime.now(KST) < end else '결산'}"
     stats = [('게임', f'{games:,}'), ('1위', f"{int(record.get('totalWins', 0)):,}회"),
