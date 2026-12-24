@@ -18,7 +18,7 @@ from discord.ext import commands, tasks
 
 from client import ERClient
 from utils import app_emojis, visual
-from utils.api_client import api_client
+from utils.api_client import api_client, labs_response
 from utils.config import config, labs_link
 from utils.character_names import CHARACTER_NAMES
 from utils.errors import DISCORD_ERRORS, NotFoundError, ServiceDownError, ValidationError, handle_errors
@@ -139,8 +139,8 @@ async def _labs(method: str, path: str, code: str, group: Optional[str] = None, 
         raise ServiceDownError("LABS_BOT_TOKEN 없음", DOWN)
     session = await api_client.get_session()
     try:
-        async with session.request(method, f"{API}{path}", params=params, json=body, headers={'x-bot-token': token},
-                                   timeout=aiohttp.ClientTimeout(total=8)) as r:
+        async with labs_response(lambda t: session.request(method, f"{API}{path}", params=params, json=body,
+                                                           headers={'x-bot-token': token}, timeout=t), 8, resend=method == 'GET') as r:
             if r.status == 204:
                 return UNCHANGED
             if r.status == 403 and forbidden:
@@ -279,8 +279,8 @@ async def my_tournaments(user_id: int) -> list:
         return []
     try:
         session = await api_client.get_session()
-        async with session.get(f"{API}/users/{user_id}/tournaments", headers={'x-bot-token': token},
-                               timeout=aiohttp.ClientTimeout(total=2)) as r:
+        async with labs_response(lambda t: session.get(f"{API}/users/{user_id}/tournaments", headers={'x-bot-token': token},
+                                                       timeout=t), 2) as r:
             if r.status != 200:
                 return []
             rows = await r.json()

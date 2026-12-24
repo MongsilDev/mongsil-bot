@@ -218,8 +218,9 @@ class CharacterArtTest(unittest.IsolatedAsyncioTestCase):
             get = mock.Mock(side_effect=error)
             with mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(return_value=SimpleNamespace(get=get))):
                 self.assertIsNone(await cards.character_art(90))
+                asked = get.call_count
                 self.assertIsNone(await cards.character_art(90))
-            self.assertEqual(get.call_count, 1)
+            self.assertEqual(get.call_count, asked)
 
     async def test_error_page_is_not_kept_as_image(self):
         for kind, expected in (('text/html', None), ('image/webp', (b'x', ()))):

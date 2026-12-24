@@ -18,7 +18,7 @@ from discord.ext import commands
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from utils import visual
-from utils.api_client import api_client
+from utils.api_client import api_client, labs_response
 from utils.app_emojis import CHARACTER_KEYS
 from utils.config import config
 from utils.logging_config import get_logger
@@ -41,6 +41,8 @@ ART_TIMEOUT = 1.5
 # 매시 0~2분에는 Labs 검색이 밀려 오래 기다리지 않음
 SKIN_TIMEOUT = 2.5
 ART_RETRY_SECONDS = 600
+# 연결 실패와 5xx는 Labs 배포나 일시 지연이라 금방 풀림
+ART_DOWN_SECONDS = 30
 _art: Dict[str, Tuple[float, Optional[bytes]]] = {}
 _faces: Dict[str, Sequence[Sequence[float]]] = {}
 _faces_until = 0.0
@@ -117,13 +119,16 @@ async def labs_faces() -> Dict[str, Sequence[Sequence[float]]]:
         _faces_until = time.monotonic() + ART_RETRY_SECONDS
         try:
             session = await api_client.get_session()
-            async with session.get(f"{config.labs_url}/img/er-face.json", timeout=aiohttp.ClientTimeout(total=ART_TIMEOUT)) as response:
+            async with labs_response(lambda t: session.get(f"{config.labs_url}/img/er-face.json", timeout=t), ART_TIMEOUT) as response:
                 if response.status == 200:
                     _faces = {str(name): [[float(v) for v in face] for face in faces] for name, faces in (await response.json()).items()}
                 else:
                     logger.warning(f"얼굴 자리 응답 {response.status}")
+                    if response.status >= 500:
+                        _faces_until = time.monotonic() + ART_DOWN_SECONDS
         except (aiohttp.ClientError, asyncio.TimeoutError, AttributeError, TypeError, ValueError) as e:
             logger.warning(f"얼굴 자리 받기 실패: {type(e).__name__}")
+            _faces_until = time.monotonic() + ART_DOWN_SECONDS
         return _faces
 
 
@@ -139,8 +144,8 @@ async def player_skins(nickname: str) -> Dict[int, int]:
         return {}
     try:
         session = await api_client.get_session()
-        async with session.get(f"{config.labs_api_url}/api/bot/skins", params={'n': nickname}, headers={'x-bot-token': token},
-                               timeout=aiohttp.ClientTimeout(total=SKIN_TIMEOUT)) as response:
+        async with labs_response(lambda t: session.get(f"{config.labs_api_url}/api/bot/skins", params={'n': nickname},
+                                                       headers={'x-bot-token': token}, timeout=t), SKIN_TIMEOUT) as response:
             if response.status == 200:
                 return {int(code): int(skin) for code, skin in dict((await response.json())['skins']).items()}
             if response.status != 404:
@@ -151,21 +156,24 @@ async def player_skins(nickname: str) -> Dict[int, int]:
 
 
 async def labs_image(name: str, kind: str = 'webp') -> Optional[bytes]:
-    """labs에 있는 실험체 그림. 실패하면 10분 동안 다시 받지 않음"""
+    """labs에 있는 실험체 그림. 없는 그림은 10분, 연결 실패와 5xx는 30초 동안 다시 받지 않음"""
     until, data = _art.get(name, (0.0, None))
     if data or time.monotonic() < until:
         return data
+    wait = ART_RETRY_SECONDS
     try:
         session = await api_client.get_session()
-        async with session.get(f"{config.labs_url}/img/er/{name}.{kind}",
-                               timeout=aiohttp.ClientTimeout(total=ART_TIMEOUT)) as response:
+        async with labs_response(lambda t: session.get(f"{config.labs_url}/img/er/{name}.{kind}", timeout=t), ART_TIMEOUT) as response:
             if response.status == 200 and response.content_type.startswith('image/'):
                 data = await response.read()
             else:
                 logger.warning(f"실험체 그림 없음: {name} {response.status} {response.content_type}")
+                if response.status >= 500:
+                    wait = ART_DOWN_SECONDS
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         logger.warning(f"실험체 그림 받기 실패: {name} {type(e).__name__}")
-    _art[name] = (time.monotonic() + ART_RETRY_SECONDS, data)
+        wait = ART_DOWN_SECONDS
+    _art[name] = (time.monotonic() + wait, data)
     return data
 
 

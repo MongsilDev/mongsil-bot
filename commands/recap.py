@@ -17,7 +17,7 @@ from commands import account
 from commands.rank import most_played
 from commands.season import KST, get_ranked_season, season_period
 from utils import cards, labs_tier, visual
-from utils.api_client import api_client
+from utils.api_client import api_client, labs_response
 from utils.app_emojis import CHARACTER_KEYS
 from utils.character_names import get_character_name
 from utils.config import config, labs_link
@@ -48,8 +48,8 @@ async def labs_recap(nickname: str) -> Optional[Dict[str, Any]]:
         return None
     try:
         session = await api_client.get_session()
-        async with session.get(f"{config.labs_api_url}/api/bot/recap", params={'n': nickname}, headers={'x-bot-token': token},
-                               timeout=aiohttp.ClientTimeout(total=LABS_TIMEOUT)) as r:
+        async with labs_response(lambda t: session.get(f"{config.labs_api_url}/api/bot/recap", params={'n': nickname},
+                                                       headers={'x-bot-token': token}, timeout=t), LABS_TIMEOUT) as r:
             if r.status == 200:
                 return (await r.json()).get('recap')
             if r.status != 404:

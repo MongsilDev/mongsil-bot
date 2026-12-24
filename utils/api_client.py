@@ -4,8 +4,9 @@
 import aiohttp
 import asyncio
 import time
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any, Optional, Dict, Tuple
+from typing import Any, AsyncIterator, Callable, Optional, Dict, Tuple
 from collections import OrderedDict
 from .config import config
 from .errors import APIError, BotError, RateLimitError, redact_secrets
@@ -17,6 +18,8 @@ logger = get_logger('api_client')
 SLOW_REQUEST_MS = 500
 # 이보다 오래 기다리라는 429는 재시도하지 않고 바로 안내
 MAX_RETRY_WAIT = 15
+# Labs를 배포하면 컨테이너가 바뀌는 몇 초 동안 연결이 거부되거나 터널이 502를 줌
+LABS_RETRY_WAIT = 0.5
 
 # send_card가 카드 생성 태스크에 넣는 dict. 슬롯 대기(sem)와 요청 시간(api)을 초 단위로 더함
 api_timing: ContextVar[Optional[dict]] = ContextVar('api_timing', default=None)
@@ -147,6 +150,29 @@ class OptimizedAPIClient:
                         timing['api'] += time.perf_counter() - started
 
             await asyncio.sleep(retry_after)
-    
+
+
+@asynccontextmanager
+async def labs_response(send: Callable[[aiohttp.ClientTimeout], Any], total: float, resend: bool = True) -> AsyncIterator[aiohttp.ClientResponse]:
+    """Labs 응답. 컨테이너가 바뀌는 중이면 total초 안에서 다시 요청.
+    resend가 False면 Labs에 닿지 않은 요청만 다시 보냄"""
+    until = time.monotonic() + total
+    retry_on = aiohttp.ClientConnectionError if resend else aiohttp.ClientConnectorError
+    while True:
+        left = until - time.monotonic()
+        last = left <= LABS_RETRY_WAIT
+        given = False
+        try:
+            async with send(aiohttp.ClientTimeout(total=max(left, 0.1))) as response:
+                if response.status != 502 or last or not resend:
+                    given = True
+                    yield response
+                    return
+        except retry_on:
+            if given or last:
+                raise
+        await asyncio.sleep(LABS_RETRY_WAIT)
+
+
 # 전역 API 클라이언트 인스턴스
 api_client = OptimizedAPIClient()
