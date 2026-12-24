@@ -43,6 +43,7 @@ class CooldownLayoutView(ui.LayoutView):
         super().__init__(*args, **kwargs)
         self._cooldowns: dict = {}
         self.message: Optional[discord.Message] = None
+        self.origin: Optional[discord.Interaction] = None
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         user_id = interaction.user.id
@@ -59,6 +60,8 @@ class CooldownLayoutView(ui.LayoutView):
         # 봇 토큰으로 편집되므로 갱신해 두면 늦은 타임아웃 편집도 성공한다.
         if interaction.message is not None:
             self.message = interaction.message
+            # 본인에게만 보이는 메시지는 봇 토큰으로 고칠 수 없어 마지막으로 누른 상호작용으로 고침
+            self.origin = interaction if interaction.message.flags.ephemeral else None
 
         return True
 
@@ -80,7 +83,10 @@ class CooldownLayoutView(ui.LayoutView):
 
         if changed:
             try:
-                await self.message.edit(view=self)
+                if self.origin:
+                    await self.origin.followup.edit_message(self.message.id, view=self)
+                else:
+                    await self.message.edit(view=self)
             except DISCORD_ERRORS:
                 pass
 
@@ -141,7 +147,12 @@ async def send_card(interaction: discord.Interaction, loading: str, build, fast_
                 raise asyncio.TimeoutError
             view = await asyncio.wait_for(asyncio.shield(task), fast_reply)
         except asyncio.TimeoutError:
-            await interaction.response.send_message(view=create_loading_layout(loading))
+            try:
+                await interaction.response.send_message(view=create_loading_layout(loading))
+            except BaseException:
+                # 전송이 실패하면 작업도 취소
+                task.cancel()
+                raise
             interaction.extras['loading_ms'] = elapsed_ms(interaction)
             try:
                 view = await task

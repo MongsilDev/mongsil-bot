@@ -75,8 +75,15 @@ class ERClient(commands.Bot):
                            "지금은 게임 점검이나 장애로 닉네임을 검색할 수 없습니다.\n잠시 후 다시 시도해주세요.")
         return None
 
+    async def renew_uid(self, nickname: str, old: Optional[str] = None) -> Optional[str]:
+        """캐시한 uid가 무효일 때 닉네임을 다시 검색. old가 없으면 캐시한 uid와 비교하고, 바뀌지 않았으면 None"""
+        old = old or await self.get_user_nickname(nickname)
+        self.api_client.uncache(f"{config.api_url}/user/nickname", params={'query': nickname})
+        fresh = await self.get_user_nickname(nickname)
+        return fresh if fresh != old else None
+
     async def _nickname_search_alive(self) -> bool:
-        """랭킹 1위 닉네임도 검색되지 않으면 점검 등으로 검색 자체가 멈춘 상태. 1분 캐시"""
+        """랭킹 1~3위 닉네임이 모두 검색되지 않으면 점검 등으로 검색 자체가 멈춘 상태. 순위표에는 바꾸기 전 닉네임이 남기도 함. 1분 캐시"""
         checked_at, alive = self._search_state
         if time.monotonic() - checked_at < 60:
             return alive
@@ -86,15 +93,17 @@ class ERClient(commands.Bot):
             from utils import labs_cut
             season = await get_ranked_season()
             top = labs_cut.top(season[0]) if season else None
-            if top:
+            for row in (top or [])[:3]:
                 probe = await self.api_client.get(f"{config.api_url}/user/nickname",
-                                                  params={'query': top[0]['nickname']})
+                                                  params={'query': row['nickname']})
                 alive = bool(probe and probe.get('code') == 200)
+                if alive:
+                    break
         except Exception as e:
             logger.warning(f"닉네임 검색 상태 확인 실패: {type(e).__name__}: {e}")
         self._search_state = (time.monotonic(), alive)
         if not alive:
-            logger.warning("닉네임 검색이 랭킹 1위도 찾지 못함. 점검이나 장애로 판단")
+            logger.warning("닉네임 검색이 랭킹 1~3위도 찾지 못함. 점검이나 장애로 판단")
         return alive
 
     async def setup_hook(self) -> None:
@@ -237,6 +246,20 @@ class ERClient(commands.Bot):
         record_command(interaction.guild_id, interaction.user.id, command.qualified_name,
                        extras.get('status', 'ok'), elapsed_ms(interaction),
                        **{c: extras.get(c) for c in TIMING_COLS})
+
+    async def on_interaction(self, interaction: discord.Interaction):
+        """재시작 전에 올려 받을 뷰가 없는 버튼용 안내"""
+        if interaction.type is not discord.InteractionType.component or interaction.response.is_done():
+            return
+        store, custom_id = self._connection._view_store, interaction.data['custom_id']
+        key, message_id = (interaction.data['component_type'], custom_id), interaction.message and interaction.message.id
+        if any(key in store._views.get(i, {}) for i in (message_id, None)) or any(p.fullmatch(custom_id) for p in store._dynamic_items):
+            return
+        try:
+            await interaction.response.send_message(
+                view=create_error_layout("버튼을 쓸 수 있는 시간이 지났습니다.\n명령어를 다시 입력해주세요."), ephemeral=True)
+        except (discord.InteractionResponded, *DISCORD_ERRORS) as e:
+            logger.debug(f"만료된 버튼 안내 생략: {type(e).__name__}")
 
     async def on_tree_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         error_message = "명령어 실행 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요."

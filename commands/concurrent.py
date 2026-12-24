@@ -13,8 +13,8 @@ from discord.ext import commands, tasks
 from client import ERClient
 from utils.api_client import api_client
 from utils.config import config
-from utils.layouts import create_error_layout, mark_shown
-from utils.errors import APIError, handle_errors
+from utils.layouts import send_card
+from utils.errors import APIError, ServiceDownError, handle_errors
 from utils.logging_config import get_logger
 from utils import cards, visual
 
@@ -196,14 +196,16 @@ async def create_concurrent_layout(current_count: int) -> ui.LayoutView:
 
     stats = []
     yesterday = concurrent_data.count_at(now - timedelta(hours=24))
-    if yesterday:
+    if yesterday and current_count:
         change = (current_count - yesterday) / yesterday * 100
         stats.append(('어제 같은 시각 대비', f"{change:+.1f}%".replace('-0.0', '+0.0')))
 
-    points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + [(now, current_count)]
+    # 게임 점검 중에는 Steam이 0명을 줌
+    latest = [(now, current_count)] if current_count else []
+    points = concurrent_data.series(hours=24 * 7, bucket_minutes=60) + latest
     chart = None
     if len(points) >= 2:
-        counts = [p for p in concurrent_data.data if p[0] >= points[0][0] and p[1] > 0] + [(now, current_count)]
+        counts = [p for p in concurrent_data.data if p[0] >= points[0][0] and p[1] > 0] + latest
         for name, pick in (('최고', max), ('최저', min)):
             at, count = pick(counts, key=lambda p: p[1])
             stats.append((f"7일 {name} {at.astimezone(visual.KST):%-m/%-d}", f"{count:,}명"))
@@ -239,37 +241,16 @@ class Concurrent(commands.Cog):
     @handle_errors(user_message="동시 접속자 수를 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요.")
     async def concurrent_command(self, interaction: discord.Interaction):
         """현재 이터널 리턴의 동시 접속자 수를 확인합니다."""
-        # 1분 수집값이 있으면 조회 없이 바로 응답해 디스코드 왕복 한 번을 줄임
-        current_count = concurrent_data.latest()
-        if current_count is not None:
-            layout = await create_concurrent_layout(current_count)
-            await interaction.response.send_message(view=layout, files=visual.files_of(layout))
-            mark_shown(interaction)
-            return
+        async def build():
+            count = concurrent_data.latest()
+            if count is None:
+                count = await get_current_player_count()
+            if count is None:
+                raise ServiceDownError("동접 조회 실패", "동시 접속자 수를 가져오지 못했습니다.\n잠시 후 다시 시도해주세요.")
+            return await create_concurrent_layout(count)
 
-        await interaction.response.defer()
-
-        # Steam API 키 확인
-        if not config.steam_api_key:
-            layout = create_error_layout("지금은 동시 접속자 수를 조회할 수 없습니다.\n지원 서버에 알려주세요.")
-            layout.add_item(ui.ActionRow(ui.Button(
-                style=discord.ButtonStyle.link, label="지원 서버", url=config.support_server,
-            )))
-            # 공개 defer 뒤 첫 followup이라 ephemeral은 적용되지 않는다
-            await interaction.followup.send(view=layout)
-            return
-
-        current_count = await get_current_player_count()
-
-        if current_count is None:
-            layout = create_error_layout("동시 접속자 수를 가져오지 못했습니다.\n잠시 후 다시 시도해주세요.")
-            await interaction.followup.send(view=layout)
-            return
-
-        layout = await create_concurrent_layout(current_count)
-
-        await interaction.followup.send(view=layout, files=visual.files_of(layout))
-        mark_shown(interaction)
+        # 첨부가 붙은 첫 응답은 3초 제한을 넘기기 쉬워 로딩 카드를 먼저 보냄
+        await send_card(interaction, "동시 접속자 조회 중", build, fast_reply=0)
 
     @tasks.loop(minutes=1)
     async def save_concurrent_data(self):

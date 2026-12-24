@@ -1524,9 +1524,16 @@ class Tournament(commands.Cog):
                 return
             await self.start(channel, interaction.guild.id, live['board'], live['png'], interaction.user.id, message.id,
                              image=live['image'] is not None)
-            await interaction.followup.send(view=info_view(csv_text(live['board'])), ephemeral=True)
+            try:
+                await interaction.followup.send(view=info_view(csv_text(live['board'])), ephemeral=True)
+            except DISCORD_ERRORS as e:
+                logger.warning(f"CSV 안내 전송 실패 {code}: {type(e).__name__}: {e}")
         finally:
-            _starting.discard(live.get('key'))
+            key = live.get('key')
+            _starting.discard(key)
+            # 연결은 됐는데 응답을 보내지 못한 채널은 다음 동기화가 안내를 올림
+            if key and copy_rows(code).get(channel.id) == key[1:] and not live_running(*key):
+                retry_add(channel.id, key[1:])
 
     tournament_command.autocomplete('코드')(code_autocomplete)
 

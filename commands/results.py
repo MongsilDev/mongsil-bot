@@ -19,7 +19,7 @@ from utils.config import config, labs_link
 from utils.errors import APIError, DISCORD_ERRORS, NotFoundError, ServiceDownError, UID_ERRORS, handle_errors
 from utils.layouts import CooldownLayoutView, create_error_layout, mark_shown, sent_message
 from utils.logging_config import get_logger
-from utils.rank_helpers import fetch_user_rank, server_place
+from utils.rank_helpers import fetch_user_rank, rp_after, server_place
 from utils.result_feeds import MODES, Feed
 from utils.tier_system import TierSystem
 
@@ -66,12 +66,12 @@ async def fetch_ranked(client: ERClient, uid: str) -> List[Dict[str, Any]]:
         raise UID_ERRORS[message](f"결과 알림 계정 조회 실패: {message}")
     if not data or data.get('code') not in (200, 404):
         raise APIError(f"결과 알림 게임 조회 실패: {message}")
-    return [g for g in data.get('userGames') or [] if g.get('matchingMode') == 3 and g.get('mmrAfter') and g.get('gameRank')]
+    return [g for g in data.get('userGames') or [] if g.get('matchingMode') == 3 and g.get('mmrAfter') is not None and g.get('gameRank')]
 
 
 async def tier_after(client: ERClient, uid: str, game: Dict[str, Any]) -> str:
     """게임이 끝난 뒤의 티어. 이터니티와 데미갓은 순위로 정해져 순위를 모르면 빈 문자열"""
-    mmr, place = int(game['mmrAfter']), 0
+    mmr, place = rp_after(game), 0
     if mmr >= TierSystem.RANKED_GATE:
         season = game.get('seasonId')
         place = server_place(await fetch_user_rank(client, uid, season, ttl=60), season)
@@ -81,7 +81,7 @@ async def tier_after(client: ERClient, uid: str, game: Dict[str, Any]) -> str:
 
 
 async def result_layout(nickname: str, game: Dict[str, Any], tier: str) -> ui.LayoutView:
-    char, place, mmr = int(game.get('characterNum') or 0), int(game['gameRank']), int(game['mmrAfter'])
+    char, place, mmr = int(game.get('characterNum') or 0), int(game['gameRank']), rp_after(game)
     before = game.get('mmrBefore')
     gain = 0 if before is None else mmr - int(before)
     weapon = next((c.weapon_name for c in labs_tier.combos() if c.weapon == game.get('bestWeapon')), '')

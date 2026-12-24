@@ -83,6 +83,18 @@ class SendCardTimingTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(i.followup.send.await_args.kwargs['ephemeral'])
         self.assertEqual(i.extras['status'], 'user')
 
+    async def test_concurrent_answers_before_drawing(self):
+        from commands import concurrent
+        i = interaction()
+
+        async def draw(count):
+            i.response.send_message.assert_awaited_once()
+            return discord.ui.LayoutView()
+        with (mock.patch.object(concurrent.concurrent_data, 'latest', return_value=9000),
+              mock.patch.object(concurrent, 'create_concurrent_layout', draw)):
+            await concurrent.Concurrent.concurrent_command.callback(mock.Mock(), i)
+        i.edit_original_response.assert_awaited_once()
+
     async def test_api_time_collected_only_inside_build(self):
         i = interaction()
 

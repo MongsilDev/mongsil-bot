@@ -35,6 +35,11 @@ class RankingTest(unittest.IsolatedAsyncioTestCase):
         view.update_page.assert_not_called()
         interaction.followup.send.assert_called_once()
 
+    async def test_find_does_not_call_a_failed_lookup_unranked(self):
+        view, interaction = await self.find('u1', None)
+        view.update_page.assert_not_called()
+        self.assertIn('불러오지 못했습니다', helpers.text_of(interaction.followup.send.call_args.kwargs['view']))
+
     async def test_find_uses_position_when_ranks_tie(self):
         rows = [dict(r, rank=10) if r['rank'] == 11 else r for r in ROWS]
         view, _ = await self.find('u11', rows)

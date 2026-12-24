@@ -5,9 +5,10 @@ from unittest import mock
 import discord
 import helpers  # noqa: F401
 
+from client import ERClient
 from commands import account, playtime
 from utils import accounts, guild_settings, rank_helpers, result_feeds
-from utils.errors import NotFoundError
+from utils.errors import InvalidUidError, NotFoundError
 
 
 def client(message, uid='new'):
@@ -16,7 +17,9 @@ def client(message, uid='new'):
         if '/old' in url:
             return {'code': 403 if message == 'User Mismatch' else 404, 'message': message}
         return {'code': 200, 'message': 'Success', 'userStats': [{'mmr': 1, 'matchingMode': 3, 'matchingTeamMode': 3}]}
-    return mock.Mock(api_client=mock.Mock(get=get), get_user_nickname=mock.AsyncMock(return_value=uid))
+    async def renew(nickname, old=None):
+        return uid if uid != (old or 'old') else None
+    return mock.Mock(api_client=mock.Mock(get=get), get_user_nickname=mock.AsyncMock(return_value=uid), renew_uid=renew)
 
 
 class StoredAccountTest(unittest.IsolatedAsyncioTestCase):
@@ -39,6 +42,50 @@ class StoredAccountTest(unittest.IsolatedAsyncioTestCase):
         stats = await account.with_account(c, 7, 'foo', 'old', lambda u: rank_helpers.fetch_user_stats_solo(c, u, 43))
         self.assertEqual(stats['mmr'], 1)
         self.assertEqual(accounts.get(7)[0], 'new')
+
+
+class CachedApi:
+    """닉네임 검색만 캐시하는 bser. 검색할 때마다 uids의 다음 값을 돌려주고 old 조회는 실패"""
+    def __init__(self, uids, message):
+        self.uids, self.message, self.saved = uids, message, {}
+
+    async def get(self, url, params=None, **_):
+        if url.endswith('/user/nickname'):
+            if params['query'] not in self.saved:
+                uid = self.uids.pop(0)
+                self.saved[params['query']] = {'code': 200, 'user': {'userId': uid}} if uid else {'code': 404}
+            return self.saved[params['query']]
+        if '/old' in url:
+            return {'code': 404, 'message': self.message}
+        return {'code': 200, 'userStats': [{'mmr': 1, 'matchingMode': 3, 'matchingTeamMode': 3}]}
+
+    def uncache(self, url, params=None):
+        self.saved.pop((params or {}).get('query'), None)
+
+
+class TypedNicknameTest(unittest.IsolatedAsyncioTestCase):
+    async def load(self, uids, message='User Not Found'):
+        c = mock.Mock(api_client=CachedApi(uids, message), _nickname_search_alive=mock.AsyncMock(return_value=True))
+        c.get_user_nickname = lambda n: ERClient.get_user_nickname(c, n)
+        c.renew_uid = lambda n, old=None: ERClient.renew_uid(c, n, old)
+
+        async def run(uid):
+            uid = uid or await c.get_user_nickname('foo')
+            if not uid:
+                raise NotFoundError('유저를 찾을 수 없습니다: foo')
+            return await rank_helpers.fetch_user_stats_solo(c, uid, 43)
+        return await account.with_account(c, None, 'foo', None, run)
+
+    async def test_stale_uid_is_searched_again(self):
+        for message in ('User Not Found', 'User Mismatch'):
+            with self.subTest(message):
+                self.assertEqual((await self.load(['old', 'new'], message))['mmr'], 1)
+
+    async def test_same_uid_or_gone_nickname_fails_once(self):
+        with self.assertRaises(InvalidUidError):
+            await self.load(['old', 'old'])
+        with self.assertRaises(NotFoundError):
+            await self.load(['old', None])
 
 
 class ResultFeedRowTest(unittest.IsolatedAsyncioTestCase):

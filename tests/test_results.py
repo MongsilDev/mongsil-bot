@@ -96,6 +96,11 @@ class ResultsTest(unittest.IsolatedAsyncioTestCase):
         await self.poll(game(13, mode=2), game(12, ago=1200), game(11, ago=4000))
         self.post.assert_not_awaited()
 
+    async def test_zero_rp_game_is_posted(self):
+        self.enable((GUILD, 7))
+        await self.poll(game(12, before=5000, after=0) | {'mmrLossEntryCost': -68}, game(11, before=20, after=0))
+        self.assertEqual(self.post.await_count, 2)
+
     async def test_top3(self):
         self.enable((GUILD, 7), mode='top3')
         await self.poll(game(12, rank=4), game(11, rank=3))

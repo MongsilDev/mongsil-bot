@@ -5,6 +5,7 @@ from discord.ext import commands
 from discord import app_commands, ui
 from typing import List, Dict, NamedTuple, Optional, Tuple
 from client import ERClient
+from commands import account
 from commands.season import fresh_season, get_ranked_season, get_season_info
 import math
 
@@ -135,11 +136,13 @@ async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int)
         members.update({m.id: m.display_name for m in found})
     limit = asyncio.Semaphore(5)
 
+    async def load(uid: str):
+        return await asyncio.gather(fetch_user_stats_solo(client, uid, season_id), fetch_user_rank(client, uid, season_id))
+
     async def one(user_id: int, uid: str, nickname: str):
         async with limit:
             try:
-                stats, rank = await asyncio.gather(fetch_user_stats_solo(client, uid, season_id),
-                                                   fetch_user_rank(client, uid, season_id))
+                stats, rank = await account.with_account(client, user_id, nickname, uid, load)
             except NotFoundError:
                 return None
         tier, place = tier_and_place(stats, rank)
@@ -343,7 +346,10 @@ class PaginationView(CooldownLayoutView):
     async def find(self, interaction: discord.Interaction, name: str):
         if not interaction.response.is_done():
             await interaction.response.defer()
-        ranking_data = await fetch_ranking_data(self.client, self.season_id) or []
+        ranking_data = await fetch_ranking_data(self.client, self.season_id)
+        if ranking_data is None:
+            await self._send_page_error(interaction)
+            return
         index = next((i for i, r in enumerate(ranking_data[:TOTAL_RANKS]) if r.get('nickname', '').lower() == name.lower()), None)
         if index is None:
             layout = create_error_layout(
@@ -418,9 +424,13 @@ async def player_stats(client: ERClient, season_id: int, nickname: str) -> Dict:
         del _stats[key]
     if saved := _stats.get((season_id, nickname)):
         return saved[1]
+
+    async def load(uid: Optional[str]):
+        uid = uid or await client.get_user_nickname(nickname)
+        return await fetch_user_stats_solo(client, uid, season_id) if uid else None
+
     try:
-        user_id = await client.get_user_nickname(nickname)
-        stats = await fetch_user_stats_solo(client, user_id, season_id) if user_id else None
+        stats = await account.with_account(client, None, nickname, None, load)
     except NotFoundError:
         stats = None
     except Exception:

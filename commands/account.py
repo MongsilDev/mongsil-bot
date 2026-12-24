@@ -83,11 +83,15 @@ async def feed_place(client: ERClient, user_id: int, guild_id: int, channel_id: 
 async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] = None) -> ui.LayoutView:
     view = CooldownLayoutView(timeout=config.view_timeout_interactive)
     account = accounts.get(user_id)
+    # 바뀐 카드를 이전 뷰의 만료 처리가 덮어쓰지 않게, 교체한 뷰는 멈춤
+    replaced = [view]
 
     async def keep(interaction: discord.Interaction):
         await interaction.response.defer()
         card = await account_view(client, interaction.user.id, interaction.guild_id)
         card.message = await interaction.edit_original_response(view=card)
+        for old in replaced:
+            old.stop()
 
     async def clear_lookups(interaction: discord.Interaction):
         if not lookups.clear(interaction.user.id):
@@ -102,7 +106,7 @@ async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] =
         clear[0].callback = clear_lookups
     if not account:
         register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
-        register.callback = lambda i: i.response.send_modal(RegisterModal(client))
+        register.callback = lambda i: i.response.send_modal(RegisterModal(client, opener=view))
         view.add_item(ui.Container(
             ui.TextDisplay("### 내 계정\n등록한 닉네임이 없습니다."),
             ui.ActionRow(register, *clear),
@@ -118,7 +122,7 @@ async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] =
            if icon else header)
 
     change = ui.Button(style=discord.ButtonStyle.secondary, label="닉네임 변경")
-    change.callback = lambda i: i.response.send_modal(RegisterModal(client))
+    change.callback = lambda i: i.response.send_modal(RegisterModal(client, opener=view))
     remove = ui.Button(style=discord.ButtonStyle.secondary, label="등록 해제")
 
     async def unregister(interaction: discord.Interaction):
@@ -131,13 +135,15 @@ async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] =
 
     async def confirm(interaction: discord.Interaction):
         ask = CooldownLayoutView(timeout=config.view_timeout_interactive)
-        ask.message = interaction.message
+        ask.message, ask.origin = view.message, view.origin
         yes = ui.Button(style=discord.ButtonStyle.danger, label="해제")
         no = ui.Button(style=discord.ButtonStyle.secondary, label="취소")
         yes.callback, no.callback = unregister, keep
         ask.add_item(ui.Container(ui.TextDisplay(f"**{nickname}** 등록을 해제하시겠습니까?"), ui.ActionRow(yes, no),
                                   accent_colour=visual.colour('info')))
         await interaction.response.edit_message(view=ask)
+        view.stop()
+        replaced.append(ask)
 
     remove.callback = confirm
 
@@ -170,7 +176,7 @@ async def account_view(client: ERClient, user_id: int, guild_id: Optional[int] =
 def prompt_view(client: ERClient, after: AfterRegister, text: str = "닉네임을 입력하거나 내 닉네임을 등록해주세요.") -> ui.LayoutView:
     view = CooldownLayoutView(timeout=config.view_timeout_interactive)
     register = ui.Button(style=discord.ButtonStyle.primary, label="닉네임 등록")
-    register.callback = lambda i: i.response.send_modal(RegisterModal(client, after))
+    register.callback = lambda i: i.response.send_modal(RegisterModal(client, after, view))
     view.add_item(ui.Container(
         ui.TextDisplay(text),
         ui.ActionRow(register),
@@ -182,9 +188,10 @@ def prompt_view(client: ERClient, after: AfterRegister, text: str = "닉네임�
 class RegisterModal(ui.Modal, title="닉네임 등록"):
     nickname = ui.TextInput(label="이터널 리턴 닉네임", min_length=2, max_length=20)
 
-    def __init__(self, client: ERClient, after: Optional[AfterRegister] = None):
+    def __init__(self, client: ERClient, after: Optional[AfterRegister] = None, opener: Optional[ui.LayoutView] = None):
         super().__init__()
         self.client = client
+        self.opener = opener
         self.after = after
 
     @handle_errors(user_message="닉네임을 등록하지 못했습니다.\n잠시 후 다시 시도해주세요.")
@@ -210,6 +217,8 @@ class RegisterModal(ui.Modal, title="닉네임 등록"):
             result_feeds.restart(interaction.user.id)
         card = await account_view(self.client, interaction.user.id, interaction.guild_id)
         card.message = await interaction.edit_original_response(view=card)
+        if self.opener:
+            self.opener.stop()
         if self.after:
             await self.after(interaction, name, uid, interaction.user.id)
 
@@ -218,15 +227,18 @@ REREGISTER = "게임에서 닉네임을 바꿨다면 /계정에서 다시 등록
 
 
 async def with_account(client: ERClient, owner: Optional[int], nickname: str, uid: Optional[str], run):
-    """등록 계정으로 조회. uid가 만료됐으면 등록 닉네임으로 uid를 다시 찾고, 닉네임을 바꿨거나 그래도 안 되면 재등록 안내"""
+    """uid가 만료됐으면 닉네임으로 uid를 다시 찾아 한 번 더 조회. 등록 계정은 닉네임을 바꿨거나 그래도 안 되면 재등록 안내"""
     try:
         return await run(uid)
     except InvalidUidError as e:
-        if not owner:
-            raise
         renamed = isinstance(e, RenamedUidError)
-    fresh = None if renamed else await client.get_user_nickname(nickname)
-    if fresh and fresh != uid:
+        # 직접 입력한 닉네임은 그 이름을 지금 쓰는 유저가 조회 대상
+        fresh = None if owner and renamed else await client.renew_uid(nickname, uid)
+        if not owner:
+            if not fresh:
+                raise
+            return await run(fresh)
+    if fresh:
         try:
             result = await run(fresh)
         except InvalidUidError:

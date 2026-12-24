@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -278,6 +279,45 @@ class OperatorLinkTest(unittest.IsolatedAsyncioTestCase):
     async def test_key_address(self):
         key = '0123456789abcdef01234567'
         self.assertEqual(await self.link(f'https://labs.example/er/t/{CODE}/{key}'), (key, 'B'))
+
+
+class LostReplyTest(unittest.IsolatedAsyncioTestCase):
+    """/대회의 응답을 보내지 못했을 때"""
+    def setUp(self):
+        reset()
+        t._starting.clear()
+
+    async def run_command(self, send, edit=None, build_time=0.0):
+        ch = FakeChannel(101)
+        cog = t.Tournament(FakeClient(ch))
+        links = [{'group': 'A', 'channelId': '101', 'by': '5'}]
+        inter = SimpleNamespace(channel=ch, guild=ch.guild, user=SimpleNamespace(id=5), extras={},
+                                permissions=discord.Permissions.all(), app_permissions=discord.Permissions.all(),
+                                response=SimpleNamespace(is_done=mock.Mock(side_effect=lambda: send.await_count > 0), send_message=send),
+                                followup=SimpleNamespace(send=mock.AsyncMock()), created_at=discord.utils.utcnow(),
+                                edit_original_response=edit, original_response=mock.AsyncMock(return_value=SimpleNamespace(id=900)))
+
+        async def fetch(*_):
+            await asyncio.sleep(build_time)
+            return board(played=1)
+        with mock.patch.object(t, 'fetch_board', fetch), mock.patch('utils.layouts.FAST_REPLY_SECONDS', 0.01), \
+                mock.patch.object(t, 'fetch_image', mock.AsyncMock(return_value=b'png')), \
+                mock.patch.object(t, 'fetch_info_image', mock.AsyncMock(return_value=b'png')), \
+                mock.patch.object(t, 'put_links', mock.AsyncMock(return_value=links)) as put, \
+                mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{**links[0], 'code': CODE}])):
+            await t.Tournament.tournament_command.callback(cog, inter, CODE)
+            await asyncio.sleep(build_time + 0.02)
+            self.assertEqual(t._starting, set())
+            if put.await_count:
+                await cog.sync_all()
+        return put.await_count, len(t.boards_in(101))
+
+    async def test_no_link_without_loading_card(self):
+        self.assertEqual(await self.run_command(mock.AsyncMock(side_effect=OSError('끊김')), build_time=0.05), (0, 0))
+
+    async def test_notice_after_lost_card(self):
+        done = SimpleNamespace(resource=None)
+        self.assertEqual(await self.run_command(mock.AsyncMock(return_value=done), mock.AsyncMock(side_effect=OSError('끊김')), 0.05), (1, 1))
 
 
 class NoCodeTest(unittest.IsolatedAsyncioTestCase):
