@@ -51,6 +51,14 @@ const send = async (url, payload) => {
   return body;
 };
 
+// 뒤로 가기로 돌아온 화면은 저장 전 값일 수 있어 새로 받음. 입력하던 글이 있으면 그대로 둠
+if (settingsUrl) {
+  addEventListener('pageshow', (e) => {
+    const back = e.persisted || performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+    if (back && !document.querySelector('[data-text] button:not(:disabled)')) location.reload();
+  });
+}
+
 for (const sw of document.querySelectorAll('.switch[data-url]')) {
   sw.addEventListener('click', async () => {
     if (sw.getAttribute('aria-busy') === 'true') return;
@@ -81,7 +89,7 @@ for (const select of document.querySelectorAll('select[data-key]')) {
       await send(settingsUrl, { key: select.dataset.key, value: select.value });
       select.dataset.saved = select.value;
       showState(select, '저장됨');
-      select.closest('.setting').querySelector('.notice-channel')?.remove();
+      if (select.dataset.key !== 'cut_hour') select.closest('.setting').querySelector('.notice-channel')?.remove();
       if (select.dataset.key === 'alert_cut') {
         const hour = select.closest('.controls').querySelector('[data-key="cut_hour"]');
         hour.disabled = select.value === '0';

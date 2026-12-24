@@ -251,6 +251,21 @@ class AlertSelectTest(unittest.IsolatedAsyncioTestCase):
             await self.view.interaction_check(interaction)
         return interaction
 
+    async def pick_roles(self, *ids):
+        interaction = SimpleNamespace(guild=self.guild, data={'values': [str(i) for i in ids]}, user=SimpleNamespace(id=7),
+                                      response=SimpleNamespace(edit_message=mock.AsyncMock()))
+        with mock.patch.object(settings.join_roles, 'review', lambda _g, ids, _m: (sorted(ids), None)), \
+                mock.patch.object(settings.join_roles, 'label', return_value=''):
+            await self.view.set_join_roles(interaction)
+        return guild_settings.get(GUILD, 'join_roles')
+
+    async def test_role_added_elsewhere_can_be_removed(self):
+        guild_settings.put(GUILD, 'join_roles', [10])
+        self.view.build_layout()
+        guild_settings.put(GUILD, 'join_roles', [10, 12])
+        self.assertEqual(await self.pick_roles(10, 12), [10, 12])
+        self.assertEqual(await self.pick_roles(10), [10])
+
     def stored(self):
         return {key: c for key, _ in settings.CHANNEL_ALERTS if (c := guild_settings.get(GUILD, key))}
 

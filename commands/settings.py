@@ -190,7 +190,8 @@ class SettingsView(CooldownLayoutView):
         ids, error = join_roles.review(interaction.guild, guild_settings.merged(
             guild_settings.get(self.guild_id, 'join_roles'), self.roles, [int(v) for v in interaction.data.get('values', [])]), interaction.user)
         if not error and ids == guild_settings.get(self.guild_id, 'join_roles'):
-            await interaction.response.defer()
+            self.build_layout()
+            await interaction.response.edit_message(view=self)
             return None
         if not error and not guild_settings.put(self.guild_id, 'join_roles', ids):
             error = "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요."

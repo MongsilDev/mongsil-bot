@@ -154,6 +154,9 @@ class SaveTest(unittest.IsolatedAsyncioTestCase):
         guild_settings.put(1, 'command_channels', [1, 2])
         self.assertEqual(await self.save('command_scope', ['1'], ['1']), (200, ['1', '2']))
         self.assertEqual(await self.save('command_scope', ['1']), (200, ['1']))
+        # 그사이 다른 관리자가 1을 빼 합친 목록이 비는 경우
+        guild_settings.put(1, 'command_channels', [2])
+        self.assertEqual(await self.save('command_scope', ['1'], ['1', '2']), (200, ['1']))
 
     async def test_closed_guild_is_not_forbidden(self):
         client = SimpleNamespace(get_guild=lambda _i: SimpleNamespace(unavailable=True, me=None))

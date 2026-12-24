@@ -1050,8 +1050,11 @@ async def save_setting(request: web.Request):
         valid = {c['id'] for g in channel_groups(guild, scope_types(key), member) for c in g['channels']}
         # 화면에 없던 채널은 저장된 값을 그대로 둠
         kept = set(kept_channels(guild, key, member))
-        picked = merged([i for i in guild_settings.get(guild.id, list_key) if i in valid],
-                        [i for i in map(as_int, value.get('channels') or []) if i in valid])
+        wanted = [i for i in map(as_int, value.get('channels') or []) if i in valid]
+        picked = merged([i for i in guild_settings.get(guild.id, list_key) if i in valid], wanted)
+        # 다른 관리자의 변경과 합쳐 빈 목록이 되면 요청한 목록을 저장
+        if mode in ('only', 'except') and not picked:
+            picked = wanted
         ids = sorted({*picked, *kept})
         saved['picked'] = [str(i) for i in picked]
         if mode not in modes:
