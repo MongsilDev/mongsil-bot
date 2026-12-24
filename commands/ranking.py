@@ -14,7 +14,7 @@ from utils.errors import NotFoundError, ServiceDownError, handle_errors
 from utils.logging_config import get_logger
 from utils.rank_helpers import RANKING_SERVER, SERVER_NAMES, fetch_user_rank, fetch_user_stats_solo, fetch_ranking_data, tier_and_place
 from utils.tier_system import TierSystem
-from utils import accounts, app_emojis, rank_history, visual
+from utils import accounts, app_emojis, cards, rank_history, visual
 
 logger = get_logger('랭킹')
 
@@ -69,7 +69,34 @@ def format_user_text(u: RankUser, highlight: bool = False) -> str:
     return line
 
 
-GUILD_RANKS = 20
+class GuildUser(NamedTuple):
+    """등록 멤버 한 명의 순위 정보"""
+    member: str
+    user: RankUser
+    tier: str
+    place: str
+
+
+# 두 줄짜리 행이라 8명을 넘기면 PC에서 이미지가 줄어듦
+GUILD_PER_PAGE = 8
+KEPT_IMAGES = 6
+
+
+def standing(user: RankUser, tier: str, member: str = '', place: str = '') -> cards.Standing:
+    return cards.Standing(user.rank, user.nickname, user.mmr, user.games, user.wins, user.avg_rank, TierSystem.get_tier_icon(tier),
+                          format_change(user.change), member, place)
+
+
+async def draw(title: str, notes: List[str], rows: List[cards.Standing], codes: List[int], lead: int, mark: bool = False,
+               tiers: bool = False) -> Optional[bytes]:
+    """순위 이미지. 크게 넣는 lead번째 유저만 가장 많이 쓴 스킨으로 그림"""
+    async def nothing():
+        return None
+
+    skin = (await cards.player_skins(rows[lead].name)).get(codes[lead]) if codes[lead] else None
+    art, *faces = await asyncio.gather(*(get(code, skin if i == lead else None) if code else nothing() for get, i, code in
+                                         [(cards.character_art, lead, codes[lead]), *((cards.character_face, i, c) for i, c in enumerate(codes))]))
+    return await cards.render(cards.ranking_card, title, notes, [r._replace(face=f) for r, f in zip(rows, faces)], lead, art, mark, tiers)
 
 
 # 1,000명의 전적은 게임 API 호출 2,000번이라 카드와 유저가 달라도 함께 씀
@@ -82,7 +109,7 @@ _guild_ranking_cache: Dict[tuple, tuple] = {}
 _guild_ranking_running: Dict[tuple, asyncio.Task] = {}
 
 
-async def guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[tuple], bool]:
+async def guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[GuildUser], bool]:
     """/계정으로 등록한 이 서버 멤버의 RP 순. 버튼 반복에 대비해 서버별 5분 캐시, 계산 중이면 그 결과를 같이 기다림"""
     key = (guild.id, season_id)
     cached = _guild_ranking_cache.get(key)
@@ -98,7 +125,7 @@ async def guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) 
     return rows, complete
 
 
-async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[tuple], bool]:
+async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int) -> Tuple[List[GuildUser], bool]:
     """멤버별 순위 줄과 전원 조회 성공 여부"""
     registered = accounts.all_accounts()
     members = {}
@@ -116,11 +143,13 @@ async def _guild_ranking(client: ERClient, guild: discord.Guild, season_id: int)
             except NotFoundError:
                 return None
         tier, place = tier_and_place(stats, rank)
-        return members[user_id], (rank or {}).get('nickname') or nickname, int(stats.get('mmr', 0)), tier, place
+        name = (rank or {}).get('nickname') or nickname
+        return GuildUser(members[user_id], RankUser(0, name, int(stats.get('mmr', 0)), **stat_fields(stats)), tier, place)
 
     found = await asyncio.gather(*[one(*r) for r in registered if r[0] in members], return_exceptions=True)
     failed = [r for r in found if isinstance(r, Exception)]
-    rows = sorted((r for r in found if r and not isinstance(r, Exception)), key=lambda r: -r[2])
+    rows = sorted((r for r in found if r and not isinstance(r, Exception)), key=lambda r: -r.user.mmr)
+    rows = [r._replace(user=r.user._replace(rank=i)) for i, r in enumerate(rows, 1)]
     if failed:
         logger.warning(f"서버 순위 일부 조회 실패: {guild.id} {len(failed)}/{len(found)} {type(failed[0]).__name__}: {failed[0]}")
         if not rows:
@@ -140,64 +169,118 @@ class PaginationView(CooldownLayoutView):
         self._prefetching: Dict[int, asyncio.Task] = {}
         self.season_name = season_name
         self.highlight: Optional[str] = None
-        self.guild_rows: Optional[List[tuple]] = None
+        self.guild_rows: Optional[List[GuildUser]] = None
         self.guild_complete = True
         self.guild_name = ''
         self.show_guild = False
-
-        self.build_layout()
+        self.guild_page = 1
+        self.image: Optional[bytes] = None
+        self._images: Dict[tuple, bytes] = {}
         self._prefetch(2)
 
     def _prefetch(self, page: int):
-        """페이지당 API 20회라 다음 페이지 선조회"""
+        """페이지당 API 20회라 다음 페이지 선조회. 이미지도 미리 그림"""
         if 1 <= page <= self.total_pages and page not in self.page_cache and page not in self._prefetching:
-            self._prefetching[page] = asyncio.create_task(get_ranking_info(self.client, self.season_id, page))
+            self._prefetching[page] = asyncio.create_task(self._load(page))
+
+    async def _load(self, page: int) -> Optional[List[RankUser]]:
+        users = await get_ranking_info(self.client, self.season_id, page)
+        if users:
+            await self._picture(page, users, None)
+        return users
+
+    async def _picture(self, page: int, users: List[RankUser], me: Optional[str]) -> Optional[bytes]:
+        image = self._images.get((page, me))
+        if not image:
+            lead = next((i for i, u in enumerate(users) if u.nickname == me), 0)
+            image = await draw(f'{SERVER_NAMES[RANKING_SERVER]} 랭킹', [self.season_name],
+                               [standing(u, TierSystem.get_tier(u.mmr, u.rank)) for u in users], [u.top_character for u in users], lead, bool(me))
+        # 전적 조회에 실패한 이미지는 다음에 다시 그림
+        if image and all(u.games for u in users):
+            if len(self._images) >= KEPT_IMAGES:
+                del self._images[next(iter(self._images))]
+            self._images[page, me] = image
+        return image
+
+    def _state(self) -> tuple:
+        return (True, self.guild_page) if self.show_guild else (False, self.current_page, self.highlight)
+
+    async def build(self) -> 'PaginationView':
+        """현재 페이지의 이미지를 그려 레이아웃에 넣음. 그리지 못하면 글로 표시"""
+        state = self._state()
+        if self.show_guild:
+            shown = self.guild_users()
+            image = await draw(f'{self.guild_name} 순위', [self.season_name, f'등록 멤버 {len(self.guild_rows):,}명'],
+                               [standing(g.user, g.tier, g.member, g.place) for g in shown], [g.user.top_character for g in shown], 0, tiers=True)
+        else:
+            users = self.page_cache.get(self.current_page) or []
+            me = self.highlight if any(u.nickname == self.highlight for u in users) else None
+            image = await self._picture(self.current_page, users, me) if users else None
+        # 그리는 동안 다른 버튼을 눌렀으면 나중에 누른 쪽만 반영
+        if state == self._state():
+            self.image = image
+            self.build_layout()
+        return self
+
+    def guild_users(self) -> List[GuildUser]:
+        return (self.guild_rows or [])[(self.guild_page - 1) * GUILD_PER_PAGE:self.guild_page * GUILD_PER_PAGE]
 
     def build_layout(self):
         """현재 페이지 기준으로 레이아웃을 빌드합니다."""
         self.clear_items()
-        if self.show_guild:
-            self.build_guild_layout()
-            return
-
+        visual.attached(self).clear()
         users = self.page_cache.get(self.current_page, [])
+        warning = ''
+        if self.show_guild and not self.guild_complete:
+            warning = "일부 멤버의 전적을 불러오지 못했습니다."
+        elif not self.show_guild and users and not any(u.games for u in users):
+            warning = "유저별 전적을 불러오지 못했습니다."
+        note = [ui.TextDisplay(f"-# {warning}")] if warning else []
 
+        if self.image:
+            self.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(self, 'ranking.webp', self.image))))
+            for item in note:
+                self.add_item(item)
+        else:
+            self.add_item(ui.Container(*(self.guild_text() if self.show_guild else self.page_text(users)), *note,
+                                       accent_colour=visual.colour('ranking')))
+
+        page, pages = self.current_page, self.total_pages
+        if self.show_guild:
+            page, pages = self.guild_page, math.ceil(len(self.guild_rows or []) / GUILD_PER_PAGE)
+        row = ui.ActionRow()
+        if pages > 1 or not self.show_guild:
+            row.add_item(ui.Button(label="◀", style=discord.ButtonStyle.secondary, custom_id="prev", disabled=page == 1))
+            row.add_item(ui.Button(label=f"{page}/{pages}", style=discord.ButtonStyle.secondary, disabled=True, custom_id="indicator"))
+            row.add_item(ui.Button(label="▶", style=discord.ButtonStyle.secondary, custom_id="next", disabled=page == pages))
+        if self.show_guild:
+            row.add_item(ui.Button(label=f"{SERVER_NAMES[RANKING_SERVER]} 랭킹", style=discord.ButtonStyle.secondary, custom_id="asia"))
+        else:
+            row.add_item(ui.Button(label="내 순위", style=discord.ButtonStyle.primary, custom_id="find"))
+            row.add_item(ui.Button(label="이 서버 순위", style=discord.ButtonStyle.secondary, custom_id="guild"))
+        self.add_item(row)
+
+    def page_text(self, users: List[RankUser]) -> List[ui.Item]:
         start = (self.current_page - 1) * RANKS_PER_PAGE + 1
         sub = [self.season_name, f"{start}~{start + (len(users) or RANKS_PER_PAGE) - 1}위"]
-        header = f"### {SERVER_NAMES[RANKING_SERVER]} 랭킹\n-# " + " | ".join(sub)
-        if users and not any(u.games for u in users):
-            header += "\n-# 유저별 전적을 불러오지 못했습니다."
-        children = [ui.TextDisplay(header), ui.Separator()]
-        children += [ui.TextDisplay(format_user_text(u, u.nickname == self.highlight)) for u in users]
-        self.add_item(ui.Container(*children, accent_colour=visual.colour('ranking')))
+        return [ui.TextDisplay(f"### {SERVER_NAMES[RANKING_SERVER]} 랭킹\n-# " + " | ".join(sub)), ui.Separator(),
+                *(ui.TextDisplay(format_user_text(u, u.nickname == self.highlight)) for u in users)]
 
-        self.add_item(ui.ActionRow(
-            ui.Button(label="◀", style=discord.ButtonStyle.secondary, custom_id="prev", disabled=(self.current_page == 1)),
-            ui.Button(label=f"{self.current_page}/{self.total_pages}", style=discord.ButtonStyle.secondary, disabled=True, custom_id="indicator"),
-            ui.Button(label="▶", style=discord.ButtonStyle.secondary, custom_id="next", disabled=(self.current_page == self.total_pages)),
-            ui.Button(label="내 순위", style=discord.ButtonStyle.primary, custom_id="find"),
-            ui.Button(label="이 서버 순위", style=discord.ButtonStyle.secondary, custom_id="guild"),
-        ))
-
-    def build_guild_layout(self):
-        rows = self.guild_rows or []
+    def guild_text(self) -> List[ui.Item]:
         lines = []
-        for i, (member, nickname, mmr, tier, place) in enumerate(rows[:GUILD_RANKS], 1):
+        for member, user, tier, place in self.guild_users():
             icon = app_emojis.tier(TierSystem.get_tier_icon(tier))
             detail = " | ".join(part for part in (discord.utils.escape_markdown(member), place) if part)
-            lines.append(f"`{i:>2}` {icon + ' ' if icon else ''}**{nickname}**  {mmr:,} RP\n-# {detail}")
-        sub = [self.season_name, f"등록 멤버 {len(rows)}명"]
-        if len(rows) > GUILD_RANKS:
-            sub.append(f"상위 {GUILD_RANKS}명")
-        if not self.guild_complete:
-            sub.append("일부 멤버 조회 실패")
-        self.add_item(ui.Container(
-            ui.TextDisplay(f"### {discord.utils.escape_markdown(self.guild_name)} 순위\n-# " + " | ".join(sub)),
-            ui.Separator(),
-            ui.TextDisplay("\n".join(lines)),
-            accent_colour=visual.colour('ranking')))
-        self.add_item(ui.ActionRow(
-            ui.Button(label=f"{SERVER_NAMES[RANKING_SERVER]} 랭킹", style=discord.ButtonStyle.secondary, custom_id="asia")))
+            lines.append(f"`{user.rank:>2}` {icon + ' ' if icon else ''}**{user.nickname}**  {user.mmr:,} RP\n-# {detail}")
+        return [ui.TextDisplay(f"### {discord.utils.escape_markdown(self.guild_name)} 순위\n"
+                               f"-# {self.season_name} | 등록 멤버 {len(self.guild_rows or []):,}명"),
+                ui.Separator(), ui.TextDisplay("\n".join(lines))]
+
+    async def _show(self, interaction: discord.Interaction):
+        state = self._state()
+        await self.build()
+        if state == self._state():
+            await interaction.edit_original_response(view=self, attachments=visual.files_of(self))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         """버튼 클릭을 핸들링합니다. (1초 쿨다운 적용)"""
@@ -218,6 +301,12 @@ class PaginationView(CooldownLayoutView):
                 await self.find(interaction, name)
             else:
                 await interaction.response.send_modal(FindRankModal(self))
+            return False
+        if self.show_guild and custom_id in ("prev", "next"):
+            await interaction.response.defer()
+            last = math.ceil(len(self.guild_rows or []) / GUILD_PER_PAGE)
+            self.guild_page = min(max(self.guild_page + (1 if custom_id == "next" else -1), 1), last)
+            await self._show(interaction)
             return False
         if custom_id == "prev" and self.current_page > 1:
             target_page = self.current_page - 1
@@ -248,9 +337,8 @@ class PaginationView(CooldownLayoutView):
             await interaction.followup.send(view=create_error_layout(
                 f"{self.season_name} 랭크 기록이 있는 등록 멤버가 없습니다.\n/계정으로 닉네임을 등록해주세요."), ephemeral=True)
             return
-        self.show_guild = show
-        self.build_layout()
-        await interaction.edit_original_response(view=self, attachments=[])
+        self.show_guild, self.guild_page = show, 1
+        await self._show(interaction)
 
     async def find(self, interaction: discord.Interaction, name: str):
         if not interaction.response.is_done():
@@ -277,7 +365,7 @@ class PaginationView(CooldownLayoutView):
             users = self.page_cache.get(target_page)
             if users is None:
                 task = self._prefetching.pop(target_page, None)
-                users = await task if task else await get_ranking_info(self.client, self.season_id, target_page)
+                users = await (task or get_ranking_info(self.client, self.season_id, target_page))
                 if users:
                     self.page_cache[target_page] = users
 
@@ -286,8 +374,7 @@ class PaginationView(CooldownLayoutView):
                 return
 
             self.current_page = target_page
-            self.build_layout()
-            await interaction.edit_original_response(view=self, attachments=[])
+            await self._show(interaction)
             self._prefetch(target_page + 1)
         except Exception as e:
             logger.error(f"랭킹 페이지 갱신 실패: {e}", exc_info=True)
@@ -313,6 +400,17 @@ class FindRankModal(ui.Modal, title="내 순위 찾기"):
         await self.view.find(interaction, self.nickname.value.strip())
 
 
+def stat_fields(stats: Dict) -> Dict:
+    """RankUser의 전적 항목"""
+    chars = stats.get('characterStats') or []
+    return {
+        'games': int(stats.get('totalGames', 0)),
+        'wins': int(stats.get('totalWins', 0)),
+        'avg_rank': float(stats.get('averageRank', 0.0)),
+        'top_character': max(chars, key=lambda c: c.get('totalGames', 0)).get('characterCode', 0) if chars else 0,
+    }
+
+
 async def player_stats(client: ERClient, season_id: int, nickname: str) -> Dict:
     """RankUser에 넣는 전적. 조회하지 못하면 빈 dict"""
     now = time.monotonic()
@@ -327,15 +425,7 @@ async def player_stats(client: ERClient, season_id: int, nickname: str) -> Dict:
         stats = None
     except Exception:
         return {}
-    found = {}
-    if stats:
-        chars = stats.get('characterStats') or []
-        found = {
-            'games': int(stats.get('totalGames', 0)),
-            'wins': int(stats.get('totalWins', 0)),
-            'avg_rank': float(stats.get('averageRank', 0.0)),
-            'top_character': max(chars, key=lambda c: c.get('totalGames', 0)).get('characterCode', 0) if chars else 0,
-        }
+    found = stat_fields(stats) if stats else {}
     _stats[season_id, nickname] = now, found
     return found
 
@@ -403,7 +493,7 @@ class Ranking(commands.Cog):
             first_page_users = await get_ranking_info(self.client, season_id, 1)
             if not first_page_users:
                 raise unavailable
-            return PaginationView(self.client, season_id, total_pages, first_page_users, season_name)
+            return await PaginationView(self.client, season_id, total_pages, first_page_users, season_name).build()
 
         view, message = await send_card(interaction, "랭킹 조회 중", build)
         if view:

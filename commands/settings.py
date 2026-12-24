@@ -1,6 +1,4 @@
-import sqlite3
-import time
-from typing import List, Tuple
+from typing import List
 
 import discord
 from discord import Interaction
@@ -18,17 +16,6 @@ from commands.members import WELCOME_DEFAULT, WELCOME_MAX
 from utils import guild_settings, join_roles, result_feeds, usage_db, visual
 
 logger = get_logger('설정')
-
-def guild_usage(guild_id: int) -> List[Tuple[str, int]]:
-    since = int(time.time()) - 30 * 86400
-    try:
-        rows = usage_db.db.execute(
-            "SELECT command, COUNT(*) AS n FROM command_log WHERE guild_id = ? AND ts >= ? GROUP BY command ORDER BY n DESC",
-            (guild_id, since),
-        ).fetchall()
-    except sqlite3.Error:
-        return []
-    return [(r['command'], r['n']) for r in rows]
 
 
 def scope_text(guild_id: int, prefix: str) -> str:

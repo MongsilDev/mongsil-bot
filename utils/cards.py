@@ -3,6 +3,7 @@
 """
 import asyncio
 import io
+import math
 import os
 import re
 import time
@@ -10,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Dict, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import aiohttp
 from discord.ext import commands
@@ -34,7 +35,7 @@ BLACK = (14, 15, 20)
 WEEKDAYS = '월화수목금토일'
 
 # Pretendard에 없는 한자와 가나가 있으면 Noto로 그림
-PRETENDARD = re.compile(r'[ -~가-힣ㄱ-ㅣ−]*')
+PRETENDARD = re.compile(r'[ -~가-힣ㄱ-ㅣ−\u2026]*')
 
 ART_TIMEOUT = 1.5
 # 매시 0~2분에는 Labs 검색이 밀려 오래 기다리지 않음
@@ -190,6 +191,19 @@ def _paste_art(card: Card, data: bytes, height: float, clear: float = 0, width: 
     card.image.paste(art, (px(left), 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
 
 
+def _paste_side(card: Card, data: bytes, width: float, top: float, height: float) -> None:
+    """왼쪽 열을 채우고 아래로 갈수록 흐려지는 반신 그림"""
+    art = Image.open(io.BytesIO(data)).convert('RGBA')
+    # 높이가 낮을 때 얼굴이 흐려지는 구간에 걸리지 않는 크기
+    full = min(300, max(width, height * 1.35))
+    left, cut = (full - width) / 2, (30 if art.height > art.width * 1.4 else 6) * full / 300
+    art = art.resize((px(full), round(art.height * px(full) / art.width)), Image.Resampling.LANCZOS)
+    art = art.crop((px(left), px(cut), px(left + width), px(cut + height)))
+    fade = Image.new('L', (1, art.height))
+    fade.putdata([round(255 * min(1, (art.height - y) / px(min(110, height * .4)))) for y in range(art.height)])
+    card.image.paste(art, (0, px(top)), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
+
+
 def _paste_tier(card: Card, icon: str, x: float, y: float, size: float) -> None:
     badge = Image.open(ROOT / f'web/static/tier/{icon}.png').convert('RGBA').resize((px(size), px(size)), Image.Resampling.LANCZOS)
     card.image.paste(badge, (px(x), px(y)), badge)
@@ -268,6 +282,206 @@ def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: 
         card.rect(PAD, people, W - PAD, people + 1, mix(low, INK, .16))
         _people(card, people + 37, [(name, f'{count}  {win}', face) for name, count, win, face in most], mix(low, base, .25), dim)
     return card.bytes()
+
+
+class Standing(NamedTuple):
+    """순위표 한 줄. change는 '▲2', '▼1', '신규'. games가 0이면 전적 없음. member와 place는 서버 순위에서 이름 아래 둘째 줄"""
+    rank: int
+    name: str
+    mmr: int
+    games: int
+    wins: int
+    avg_rank: float
+    icon: str
+    change: str = ''
+    member: str = ''
+    place: str = ''
+    face: Optional[bytes] = None
+
+
+UP, DOWN = (94, 200, 130), (236, 104, 112)
+
+
+class Usage(NamedTuple):
+    """한 서버의 최근 30일. days는 오래된 날부터 오늘까지의 명령어 횟수고 기록이 없으면 비움"""
+    days: Sequence[int]
+    since: str
+    top: Sequence[Tuple[str, int]]
+    features: Sequence[str]
+
+
+def _fit(text: str, size: int, room: float, weight: str = 'Medium') -> str:
+    if Card.width(text, size, weight) <= room:
+        return text
+    while text and Card.width(text + '…', size, weight) > room:
+        text = text[:-1]
+    return text.rstrip() + '…'
+
+
+def _change(card: Card, x: float, y: float, change: str, dim) -> None:
+    if change[:1] not in ('▲', '▼'):
+        card.text(x, y, change, LABEL, dim)
+        return
+    up = change[0] == '▲'
+    corners = [(x, y - 1), (x + 10, y - 1), (x + 5, y - 10)] if up else [(x, y - 10), (x + 10, y - 10), (x + 5, y - 1)]
+    card.shape(UP if up else DOWN, lambda d, at: d.polygon([at(*p) for p in corners], fill=255), (x - 1, y - 13, x + 12, y + 2))
+    card.text(x + 14, y, change[1:], LABEL, UP if up else DOWN)
+
+
+def ranking_card(title: str, notes: Sequence[str], rows: Sequence[Standing], lead: int, art: Optional[bytes], mark: bool = False,
+                 tiers: bool = False) -> bytes:
+    """왼쪽은 lead번째 유저의 실험체와 RP, 오른쪽은 순위표. mark는 lead 줄 강조, tiers는 순위 변동 대신 티어와 둘째 줄"""
+    slate, base = (128, 142, 178), rgb(visual.COLOURS['ranking'])
+    bg, low = mix(BLACK, slate, .26), mix(BLACK, slate, .09)
+    dim, soft, side, head = mix(low, INK, .68), mix(bg, INK, .75), 208, 44
+    line = 46 if tiers else 38
+    height = max(head + line * len(rows) + 12, 276 + 24 * len(notes))
+    # 줄이 적으면 간격을 넓히고 표를 세로 가운데에
+    line = min(line + 10, (height - head - 12) / len(rows))
+    head += (height - head - 12 - line * len(rows)) / 2
+    card, top = Card(height, low), rows[lead]
+    card.rect(0, 0, side, height, bg)
+    foot = height - 28 - 24 * len(notes)
+    if art:
+        _paste_side(card, art, side, 40, foot - 94)
+    else:
+        size = min(120, foot - 130)
+        _paste_tier(card, top.icon, (side - size) / 2, (foot - 54 - size) / 2, size)
+    name, _, kind = title.rpartition(' ')
+    name = _fit(name, LABEL, side - 36 - card.width(kind, LABEL, 'Bold'), 'Bold')
+    card.text(20, 34, f'{name} {kind}', VALUE, weight='Bold', limit=side - 32)
+    x = 20 + card.text(20, foot - 66, f'{top.rank:,}위', VALUE, weight='Bold')
+    if tiers:
+        _paste_tier(card, top.icon, x + 4, foot - 88, 28)
+    else:
+        _change(card, x + 10, foot - 67, top.change, soft)
+    card.text(20, foot - 36, _fit(top.name, LABEL, side - 32, 'Bold'), NAME, weight='Bold', limit=side - 32)
+    x = 20 + card.text(20, foot, f'{top.mmr:,}', 32, weight='Bold')
+    card.text(x + 6, foot, 'RP', LABEL)
+    for i, note in enumerate(notes):
+        card.text(20, foot + 30 + 24 * i, note, LABEL, soft)
+
+    columns = (534, 588, 638, W - 20)
+    for name, x in zip(('RP', '게임', '승률', '평균'), columns):
+        card.text(x, head - 14, name, LABEL, dim, align='r')
+    # 순위 변동 기록은 상위 100명뿐이라 그 아래에서는 네 자리 순위까지 변동 자리를 씀
+    large = max(r.rank for r in rows) > 99
+    changed = max(card.width(r.change.lstrip('▲▼'), LABEL) + 14 * r.change.startswith(('▲', '▼')) for r in rows)
+    right = 36 if not large else 38 if changed else 48
+    face = side + max(92, right + 26 + changed)
+    for i, r in enumerate(rows):
+        y = head + line * i
+        middle, chosen = y + line / 2, mark and i == lead
+        base_y = middle + 6
+        if chosen:
+            card.rect(side, y, W, y + line, mix(low, base, .38))
+        elif i:
+            card.rect(side + 14, y, W - 20, y + 1, mix(low, INK, .08))
+        card.text(side + (right if r.rank > 9 else 30), base_y, str(r.rank), LABEL,
+                  (240, 196, 104) if r.rank < 4 else INK if chosen else dim, 'Bold', align='r')
+        if tiers:
+            _paste_tier(card, r.icon, side + 38, middle - 14, 28)
+        else:
+            _change(card, side + right + 6, base_y, r.change, dim)
+        card.dot(face, middle, 14, mix(low, INK, .16))
+        if r.face:
+            card.circle(face, middle, 14, r.face)
+        line_y = base_y - 10 if tiers else base_y
+        room = columns[0] - Card.width(f'{r.mmr:,}', LABEL, 'Bold') - face - 29
+        size = LABEL if card.width(r.name, LABEL, 'Bold') <= room else LABEL - 1
+        card.text(face + 21, line_y, _fit(r.name, size, room, 'Bold'), size, weight='Bold')
+        if tiers:
+            x = face + 21 + card.text(face + 21, base_y + 11, _fit(r.member, LABEL, 220), LABEL, dim) + 10
+            card.text(x, base_y + 11, r.place, LABEL, dim)
+        stats = (f'{r.games:,}', f'{r.wins / r.games * 100:.0f}%', f'{r.avg_rank:.1f}위') if r.games else ('-',) * 3
+        card.text(columns[0], line_y, f'{r.mmr:,}', LABEL, weight='Bold', align='r')
+        for x, value in zip(columns[1:], stats):
+            card.text(x, line_y, value, LABEL, mix(low, INK, .88), align='r')
+    return card.bytes()
+
+
+def _wrap(items: Sequence[str], size: int, room: float) -> List[str]:
+    """쉼표로 잇되 room을 넘으면 다음 줄로 넘김"""
+    lines: List[str] = []
+    for item in items:
+        if lines and Card.width(f'{lines[-1]}, {item}', size) <= room:
+            lines[-1] += f', {item}'
+        else:
+            lines.append(item)
+    return [f'{line},' for line in lines[:-1]] + lines[-1:]
+
+
+def info_card(name: str, sub: str, picture: Optional[bytes], facts: Sequence[Tuple[str, str]], usage: Optional[Usage] = None) -> bytes:
+    """서버의 30일 사용량과 켜진 기능, 몽실봇 현황. facts는 세 개씩 한 줄이고 usage가 없으면 DM"""
+    base = rgb(COLOURS['info'])
+    bg, low = mix(BLACK, base, .24), mix(BLACK, base, .09)
+    soft, dim, rule = mix(bg, INK, .75), mix(low, INK, .7), mix(low, INK, .16)
+    # 명령어 종류가 적은 서버는 빈 자리가 커지지 않게 그래프도 낮춤
+    head, plot = 84, 64 + 38 * min(4, max(2, len(usage.top) - 1)) if usage and usage.days else 0
+    features = _wrap(usage.features, LABEL, W - PAD * 2 - 84) if usage else []
+    grid = head + plot + (16 + 23 * len(features) if features else 0)
+    height = grid + 10 + 25 * math.ceil(len(facts) / 3) + 11
+    card = Card(height, low)
+    card.rect(0, 0, W, head, bg)
+    if picture:
+        card.circle(PAD + 28, head / 2, 28, picture)
+    else:
+        card.dot(PAD + 28, head / 2, 28, mix(BLACK, base, .75))
+        card.text(PAD + 28, head / 2 + 10, name[:1], 28, weight='Bold', align='m')
+    room = W - PAD * 2 - 72
+    if usage:
+        total = sum(usage.days)
+        unit = card.text(W - PAD, 65, '회', LABEL, align='r')
+        card.text(W - PAD - unit - 4, 65, f'{total:,}', 36, weight='Bold', align='r')
+        card.text(W - PAD, 30, '최근 30일 명령어', LABEL, soft, align='r')
+        room -= 170
+    card.text(PAD + 72, 38, _fit(name, NAME, room, 'Bold'), NAME, weight='Bold')
+    card.text(PAD + 72, 63, sub, LABEL, soft)
+    if plot:
+        _days(card, usage, PAD, 390, head + 34, head + plot - 44, mix(low, base, .95), rule, dim)
+        for i, (command, count) in enumerate(usage.top):
+            y = head + 38 + 38 * i
+            card.text(430, y, f'/{command}', LABEL)
+            card.text(W - PAD, y, f'{count:,}회', LABEL, weight='Bold', align='r')
+            card.rect(430, y + 8, W - PAD, y + 11, mix(low, INK, .1))
+            card.rect(430, y + 8, 430 + (W - PAD - 430) * count / usage.top[0][1], y + 11, mix(low, base, .9))
+        card.rect(PAD, head + plot, W - PAD, head + plot + 1, rule)
+    if features:
+        card.text(PAD, head + plot + 26, '켜진 기능', LABEL, dim)
+        for i, line in enumerate(features):
+            card.text(PAD + 84, head + plot + 26 + 23 * i, line, LABEL)
+        card.rect(PAD, grid, W - PAD, grid + 1, rule)
+    columns = [facts[i::3] for i in range(3)]
+    labels = [max(card.width(k, LABEL) for k, _ in c) + 10 for c in columns]
+    widths = [a + max(card.width(v, LABEL, 'Bold') for _, v in c) for a, c in zip(labels, columns)]
+    x = PAD
+    if usage:
+        card.text(x, grid + 28, '몽실봇', LABEL, dim)
+        x += 84
+    gap = (W - PAD - x - sum(widths)) / 2
+    for column, label, width in zip(columns, labels, widths):
+        for i, (key, value) in enumerate(column):
+            card.text(x, grid + 28 + 25 * i, key, LABEL, dim)
+            card.text(x + label, grid + 28 + 25 * i, value, LABEL, weight='Bold')
+        x += width + gap
+    return card.bytes()
+
+
+def _days(card: Card, usage: Usage, left: float, right: float, top: float, bottom: float, colour, rule, dim) -> None:
+    """하루 막대. 가장 많은 날에만 횟수를 적고, 적은 횟수가 꽉 찬 막대가 되지 않게 눈금은 3회부터"""
+    step, most = (right - left) / len(usage.days), max(usage.days)
+    thick = min(step / 2 - 1.5, 11)
+    for i, count in enumerate(usage.days):
+        if count:
+            tall = max(3, (bottom - top) * count / max(3, most))
+            x = left + step * (i + .5)
+            card.rounded(x - thick, bottom - tall, x + thick, bottom, 2, colour, bottom=False)
+    x = left + step * (usage.days.index(most) + .5)
+    half = card.width(f'{most:,}회', LABEL) / 2
+    card.text(min(max(x, left + half), right - half), bottom - (bottom - top) * most / max(3, most) - 7, f'{most:,}회', LABEL, dim, align='m')
+    card.rect(left, bottom, right, bottom + 1, rule)
+    card.text(left, bottom + 22, usage.since, LABEL, dim)
+    card.text(right, bottom + 22, '오늘', LABEL, dim, align='r')
 
 
 def result_card(nickname: str, place: int, gain: int, played: str, tier: str, mmr: str, icon: str, art: Optional[bytes]) -> bytes:

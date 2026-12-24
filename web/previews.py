@@ -64,7 +64,7 @@ async def _build(client) -> bool:
 
     async def ranking():
         users = await get_ranking_info(client, season_id, 1)
-        return users and {'input': '', 'html': render_view(RankingPreview(client, season_id, 10, users, season_name))}
+        return users and {'input': '', 'html': render_view(await RankingPreview(client, season_id, 10, users, season_name).build())}
 
     async def rating():
         # /이터컷 카드와 같이 300위가 8,300을 넘기 전에는 늘 8,300인 이터니티 컷 대신 달성 인원
@@ -125,7 +125,7 @@ async def _build(client) -> bool:
         return {'input': '', 'html': render_view(await account_view(client, 0))}
 
     async def info():
-        return {'input': '', 'html': render_view(create_bot_info_layout(client))}
+        return {'input': '', 'html': render_view(await create_bot_info_layout(client))}
 
     async def tournament():
         from commands.tournament import card_view, fetch_board, fetch_image
