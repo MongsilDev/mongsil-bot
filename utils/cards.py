@@ -206,7 +206,7 @@ class Card:
               box: Optional[Tuple[float, float, float, float]] = None) -> None:
         """3배 마스크 축소로 계단 현상 제거"""
         x0, y0, x1, y1 = box or (0, 0, self.image.width / SCALE, self.image.height / SCALE)
-        size = (px(x1) - px(x0), px(y1) - px(y0))
+        size = (max(1, px(x1) - px(x0)), max(1, px(y1) - px(y0)))
         mask = Image.new('L', (size[0] * 3, size[1] * 3), 0)
         draw(ImageDraw.Draw(mask), lambda x, y: ((x * SCALE - px(x0)) * 3, (y * SCALE - px(y0)) * 3))
         self.image.paste(colour, (px(x0), px(y0)), mask.resize(size, Image.Resampling.BOX))

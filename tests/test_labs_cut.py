@@ -3,6 +3,7 @@ import io
 import json
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -86,6 +87,12 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(labs_cut.top(41)), 1)
         self.assertIsNone(labs_cut.top(43))
 
+
+    def test_flat_outlook(self):
+        now = datetime(2026, 12, 24, 16, tzinfo=visual.KST)
+        past = [(now - timedelta(days=i), 8000.0) for i in (2, 1, 0)]
+        ahead = [(now + timedelta(days=i), 8000.0, 8000.0, 8000.0) for i in (1, 2)]
+        self.assertTrue(cards.cut_card('정규 시즌 13', [], [('데미갓', 0xE0B26A, past, ahead)], now))
 
     def test_spread_and_forecast_in_card(self):
         now = round(time.time())
