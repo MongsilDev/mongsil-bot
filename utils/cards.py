@@ -242,15 +242,15 @@ def _round_box(faces: Sequence[Sequence[float]]) -> Tuple[float, float, float]:
     return ax + (bx - ax) * near - side / 2, ay + (by - ay) * near - side / 2, side
 
 
-def _frame(art: Art, x: float, y: float, width: float, height: float, low: float = 0) -> Tuple[Image.Image, float, float, float, float]:
-    """얼굴 중심이 x, y에 오는 크기의 그림과 왼쪽, 위쪽, 얼굴 위쪽 끝, 턱. 얼굴은 width x height 안에 들어오고 그림 위쪽 끝은 low보다 내려오지 않음"""
+def _frame(art: Art, x: float, y: float, width: float, height: float, low: float = 0, size: float = 32) -> Tuple[Image.Image, float, float, float, float]:
+    """얼굴 중심이 x, y에 오는 크기의 그림과 왼쪽, 위쪽, 얼굴 위쪽 끝, 턱. 얼굴은 width x height 안에 들어오고 반지름은 size까지. 그림 위쪽 끝은 low보다 내려오지 않음"""
     image = Image.open(io.BytesIO(art.data)).convert('RGBA')
     unit = image.width / 390
     # 자리를 모르는 새 그림은 얼굴이 있을 만한 범위를 넓게 잡음
     faces = art.faces or ((205, 222 if image.height > image.width * 1.4 else 135, 62),)
     left, right = min(f[0] - f[2] for f in faces), max(f[0] + f[2] for f in faces)
     top, chin = min(f[1] - f[2] for f in faces), max(f[1] + f[2] for f in faces)
-    scale = min(.8, 32 / max(f[2] for f in faces), width / (right - left), height / (chin - top))
+    scale = min(.8, size / max(f[2] for f in faces), width / (right - left), height / (chin - top))
     image = image.resize((px(390 * scale), px(image.height / unit * scale)), Image.Resampling.LANCZOS)
     start = min(low, y - (top + chin) / 2 * scale)
     return image, x - (left + right) / 2 * scale, start, start + top * scale, start + chin * scale
@@ -271,12 +271,13 @@ def _paste_side(card: Card, art: Art, width: float, height: float) -> None:
     """왼쪽 열을 카드 맨 위부터 채우는 반신 그림. 제목이 놓이는 위쪽과 글자가 놓이는 아래쪽은 흐려짐"""
     # 얼굴은 제목 아래와 순위 글자 위 사이
     head, foot = 44, height - 34
-    image, x, y, brow, chin = _frame(art, width / 2, (head + foot) / 2, width - 24, foot - head - 8, 26)
+    image, x, y, brow, chin = _frame(art, width / 2, (head + foot) / 2, width - 24, foot - head - 8, 26, max(32, height * .13))
+    bottom = min(height, y + image.height / SCALE)
     end = min(width, x + image.width / SCALE)
     image = image.crop((px(-x), px(-y), px(-x) + px(width), px(-y) + px(height)))
     # 그림 위쪽 끝이 카드 안에 있으면 끝선이 보이지 않게 완전히 흐려짐
     start, faint = max(20, y), 0 if y > 0 else .15
-    clear, low, end_y = max(start + 20, min(start + 60, brow)), max(height - 110, chin + 2), height - 12
+    clear, low, end_y = max(start + 20, min(start + 60, brow)), max(bottom - 110, chin + 2), bottom - 12
     fade = Image.new('L', (1, image.height))
     fade.putdata([round(255 * max(0, min(1, faint + (1 - faint) * (i / SCALE - start) / (clear - start) if i / SCALE > start else faint,
                                          (end_y - i / SCALE) / (end_y - low)))) for i in range(image.height)])

@@ -246,6 +246,16 @@ class FaceTest(unittest.IsolatedAsyncioTestCase):
                         self.assertGreaterEqual(left + (fx - r) * scale, x - width / 2 - 1)
                         self.assertLessEqual(left + (fx + r) * scale, x + width / 2 + 1)
 
+    def test_side_picture_has_no_hard_bottom_edge(self):
+        for height, faces in self.ARTS:
+            for room in (194, 330, 410):
+                with self.subTest(faces=faces, room=room):
+                    card = cards.Card(500, (0, 0, 0))
+                    cards._paste_side(card, self.art(height, faces), 208, room)
+                    reds = [card.image.getpixel((cards.px(104), y))[0] for y in range(cards.px(room * .7), cards.px(room) + 3)]
+                    self.assertLess(max(a - b for a, b in zip(reds, reds[1:])), 12)
+                    self.assertEqual(reds[-1], 0)
+
     def test_circle_holds_every_face(self):
         for _, faces in self.ARTS[:5]:
             left, top, side = cards._round_box(faces)
