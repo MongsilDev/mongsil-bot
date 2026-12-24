@@ -329,7 +329,7 @@ async def tier_snapshot(client: ERClient, nickname: str) -> Optional[Dict[str, A
         if g.get('matchingMode') == 3 and g.get('seasonId') == season_id and g.get('mmrAfter') is not None:
             if last is None:
                 at = datetime.fromisoformat(g['startDtm']).timestamp() if g.get('startDtm') else None
-                last = {'gain': rp_after(g) - int(g.get('mmrBefore') or 0), 'at': at}
+                last = {'gain': rp_after(g) - int(g['mmrBefore']) if g.get('mmrBefore') is not None else int(g.get('mmrGain') or 0), 'at': at}
             if g.get('gameRank'):
                 recent.append(int(g['gameRank']))
     return {

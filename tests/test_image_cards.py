@@ -135,11 +135,14 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(cards, 'playtime_card', side_effect=cards.playtime_card) as drawn:
             view = await playtime.create_playtime_card(self.stats())
             several = await playtime.create_playtime_card(self.stats()._replace(mode_counts={'랭크': 6, '일반': 2}))
+            await playtime.create_playtime_card(self.stats()._replace(
+                mode_counts={'랭크': 10, '일반': 20, '코발트': 30, '유니온 대전': 1, '론울프': 12, '럼블 아웃': 2, '기타': 3}))
         self.assertEqual(labels(view), ['DAK.GG'])
         self.assertIsNone(gallery(view).description)
         self.assertEqual(list(sizes(view)), ['playtime.webp'])
         self.assertEqual(drawn.call_args_list[0].args[3:5], ([('게임', '8'), ('하루 평균', '21분'), ('게임당', '19분')], []))
         self.assertEqual(drawn.call_args_list[1].args[4], [('랭크', '6'), ('일반', '2')])
+        self.assertEqual(drawn.call_args_list[2].args[4], [('랭크', '10'), ('일반', '20'), ('코발트', '30'), ('론울프', '12'), ('기타', '6')])
         self.assertGreater(sizes(several)['playtime.webp'][1], sizes(view)['playtime.webp'][1])
         # PC 디스코드는 550x350보다 긴 그림을 줄여서 표시
         self.assertLessEqual(sizes(several)['playtime.webp'][1], 1080 * 350 / 550)

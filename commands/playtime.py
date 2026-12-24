@@ -61,6 +61,7 @@ WEEKDAYS = {
     6: '일'
 }
 
+MODE_LIMIT = 5
 MODE_NAMES = {3: '랭크', 2: '일반', 6: '코발트', 8: '유니온 대전', 9: '론울프', 13: '럼블 아웃'}
 
 # 게임 사이 대기가 이보다 짧으면 한 번에 이어서 한 것으로 간주
@@ -249,7 +250,13 @@ def _stat_items(stats: PlayTimeStats) -> List[Tuple[str, str]]:
 
 async def create_playtime_card(stats: PlayTimeStats) -> ui.LayoutView:
     """플레이 시간 이미지 카드. 그리지 못하면 글 카드"""
-    modes = [(name, f'{count:,}') for name, count in stats.mode_counts.items()] if len(stats.mode_counts) > 1 else []
+    counts = dict(stats.mode_counts)
+    # 카드 한 줄에는 모드 5개까지 들어감
+    if len(counts) > MODE_LIMIT:
+        top = set(sorted((n for n in counts if n != '기타'), key=lambda n: -counts[n])[:MODE_LIMIT - 1])
+        rest = sum(c for n, c in counts.items() if n not in top)
+        counts = {n: c for n, c in counts.items() if n in top} | {'기타': rest}
+    modes = [(name, f'{count:,}') for name, count in counts.items()] if len(counts) > 1 else []
     rows = [(f'{d.month}/{d.day} {WEEKDAYS[d.weekday()]}', hours, _short(stats.daily_stats[d]))
             for d, hours in zip(sorted(stats.daily_stats), stats.hourly)]
     image = await cards.render(cards.playtime_card, stats.nickname, _shown_minutes(stats), _compare(stats), _stat_items(stats), modes, rows)
