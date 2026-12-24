@@ -53,7 +53,7 @@ def format_uptime(client: ERClient) -> str:
     return " ".join(parts)
 
 
-def today_usage() -> Tuple[int, Optional[str]]:
+def today_usage() -> str:
     midnight = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0)
     try:
         rows = usage_db.db.execute(
@@ -61,8 +61,11 @@ def today_usage() -> Tuple[int, Optional[str]]:
             (int(midnight.timestamp()),),
         ).fetchall()
     except sqlite3.Error:
-        return 0, None
-    return sum(r['n'] for r in rows), rows[0]['command'] if rows else None
+        return '0회'
+    if not rows:
+        return '0회'
+    top = f"/{rows[0]['command']} {rows[0]['n']:,}회"
+    return f"{sum(r['n'] for r in rows):,}회 중 {top}" if len(rows) > 1 else top
 
 
 def guild_changes(days: int = 30) -> Tuple[int, int]:
@@ -130,14 +133,13 @@ async def picture_of(asset: Optional[discord.Asset]) -> Optional[bytes]:
 
 def bot_facts(client: ERClient) -> List[Tuple[str, str]]:
     joins, leaves = guild_changes()
-    runs, favourite = today_usage()
     # 첫 하트비트 전에는 nan
     ping = 0.0 if client.latency != client.latency else (client.latency or 0.0) * 1000
     return [
         ('서버', f'{len(client.guilds):,}개'),
         ('30일 증감', f'+{joins} -{leaves}'),
         ('멤버', f'{sum(g.member_count or 0 for g in client.guilds):,}명'),
-        ('오늘 명령어', f'{runs:,}회' + (f' /{favourite}' if favourite else '')),
+        ('오늘 명령어', today_usage()),
         ('가동 시간', format_uptime(client)),
         ('핑', f'{ping:.0f}ms'),
         ('등록 닉네임', f'{registered_count():,}명'),

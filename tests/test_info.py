@@ -51,6 +51,13 @@ class InfoTest(unittest.IsolatedAsyncioTestCase):
         self.use(20)
         self.assertEqual(len(info.guild_usage(guild(1)).days), 21)
 
+    def test_today_separates_total_and_top_command(self):
+        self.assertEqual(info.today_usage(), '0회')
+        self.use(0, times=80)
+        self.assertEqual(info.today_usage(), '/랭크 80회')
+        self.use(0, '동접', 19)
+        self.assertEqual(info.today_usage(), '99회 중 /랭크 80회')
+
     def test_no_usage_has_no_graph(self):
         self.assertEqual(list(info.guild_usage(guild(200)).days), [])
 

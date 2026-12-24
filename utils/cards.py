@@ -191,17 +191,18 @@ def _paste_art(card: Card, data: bytes, height: float, clear: float = 0, width: 
     card.image.paste(art, (px(left), 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
 
 
-def _paste_side(card: Card, data: bytes, width: float, top: float, height: float) -> None:
-    """왼쪽 열을 채우고 아래로 갈수록 흐려지는 반신 그림"""
+def _paste_side(card: Card, data: bytes, width: float, height: float) -> None:
+    """왼쪽 열을 카드 맨 위부터 채우는 반신 그림. 제목이 놓이는 위쪽과 글자가 놓이는 아래쪽은 흐려짐"""
     art = Image.open(io.BytesIO(data)).convert('RGBA')
     # 높이가 낮을 때 얼굴이 흐려지는 구간에 걸리지 않는 크기
-    full = min(300, max(width, height * 1.35))
-    left, cut = (full - width) / 2, (30 if art.height > art.width * 1.4 else 6) * full / 300
+    full = min(300, max(width, height * 1.35 - 54))
+    left = (full - width) / 2
     art = art.resize((px(full), round(art.height * px(full) / art.width)), Image.Resampling.LANCZOS)
-    art = art.crop((px(left), px(cut), px(left + width), px(cut + height)))
+    art = art.crop((px(left), 0, px(left + width), px(height)))
     fade = Image.new('L', (1, art.height))
-    fade.putdata([round(255 * min(1, (art.height - y) / px(min(110, height * .4)))) for y in range(art.height)])
-    card.image.paste(art, (0, px(top)), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
+    low = px(min(110, height * .4))
+    fade.putdata([round(255 * min(1, .15 + .85 * max(0, y - px(20)) / px(60), (art.height - y) / low)) for y in range(art.height)])
+    card.image.paste(art, (0, 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
 
 
 def _paste_tier(card: Card, icon: str, x: float, y: float, size: float) -> None:
@@ -343,7 +344,7 @@ def ranking_card(title: str, notes: Sequence[str], rows: Sequence[Standing], lea
     card.rect(0, 0, side, height, bg)
     foot = height - 28 - 24 * len(notes)
     if art:
-        _paste_side(card, art, side, 40, foot - 94)
+        _paste_side(card, art, side, foot - 54)
     else:
         size = min(120, foot - 130)
         _paste_tier(card, top.icon, (side - size) / 2, (foot - 54 - size) / 2, size)
@@ -418,7 +419,7 @@ def info_card(name: str, sub: str, picture: Optional[bytes], facts: Sequence[Tup
     soft, dim, rule = mix(bg, INK, .75), mix(low, INK, .7), mix(low, INK, .16)
     # 명령어 종류가 적은 서버는 빈 자리가 커지지 않게 그래프도 낮춤
     head, plot = 84, 64 + 38 * min(4, max(2, len(usage.top) - 1)) if usage and usage.days else 0
-    features = _wrap(usage.features, LABEL, W - PAD * 2 - 84) if usage else []
+    features = _wrap(usage.features, LABEL, W - PAD * 2 - 80) if usage else []
     grid = head + plot + (16 + 23 * len(features) if features else 0)
     height = grid + 10 + 25 * math.ceil(len(facts) / 3) + 11
     card = Card(height, low)
@@ -449,15 +450,15 @@ def info_card(name: str, sub: str, picture: Optional[bytes], facts: Sequence[Tup
     if features:
         card.text(PAD, head + plot + 26, '켜진 기능', LABEL, dim)
         for i, line in enumerate(features):
-            card.text(PAD + 84, head + plot + 26 + 23 * i, line, LABEL)
+            card.text(PAD + 80, head + plot + 26 + 23 * i, line, LABEL)
         card.rect(PAD, grid, W - PAD, grid + 1, rule)
     columns = [facts[i::3] for i in range(3)]
-    labels = [max(card.width(k, LABEL) for k, _ in c) + 10 for c in columns]
+    labels = [max(card.width(k, LABEL) for k, _ in c) + 8 for c in columns]
     widths = [a + max(card.width(v, LABEL, 'Bold') for _, v in c) for a, c in zip(labels, columns)]
     x = PAD
     if usage:
         card.text(x, grid + 28, '몽실봇', LABEL, dim)
-        x += 84
+        x += 80
     gap = (W - PAD - x - sum(widths)) / 2
     for column, label, width in zip(columns, labels, widths):
         for i, (key, value) in enumerate(column):
