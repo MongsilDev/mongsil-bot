@@ -18,8 +18,8 @@ WEAPON_KEYS = {
     19: 'spear', 20: 'nunchaku', 21: 'rapier', 22: 'guitar', 23: 'camera', 24: 'arcana', 25: 'vfarm',
 }
 
-# labs 조합 화면과 같은 기준. 순위 표준편차 2.3, 표본이 적은 조합을 당기는 값 3000
-PLACE_SD, PAIR_K = 2.3, 3000
+# labs 실험체 화면과 같은 기준. 순위 표준편차 2.3, 표본이 적은 조합을 당기는 값 3000, 95% 구간 1.96
+PLACE_SD, PAIR_K, SURE = 2.3, 3000, 1.96
 MATES = 3
 
 
@@ -155,7 +155,7 @@ def mates(combo: Combo) -> Tuple[List[Mate], str]:
     me = next((i for i, w in enumerate(who) if (w['char'], w['weapon']) == (combo.char, combo.weapon)), None)
     found = []
     for a, b, n, place, diff in data['duos']:
-        if me in (a, b) and n >= data['min'] and -diff > PLACE_SD / math.sqrt(n + PAIR_K):
+        if me in (a, b) and n >= data['min'] and -diff > SURE * PLACE_SD / math.sqrt(n + PAIR_K):
             found.append((diff, place, b if a == me else a))
     best = sorted(sorted(found)[:MATES], key=lambda f: f[1])
     return [Mate(who[i]['key'], title_of(who[i]['char'], who[i]['weaponName'], who[i]['name']), place)
