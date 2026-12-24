@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest import mock
 
@@ -29,6 +30,19 @@ class RankCardTest(unittest.IsolatedAsyncioTestCase):
                                      current_cuts=mock.Mock(return_value=(9000, 8000)), create_rank_card=mock.AsyncMock()):
                 await rank.build_rank_view(None, 'foo', buttons=False, user_id='1')
                 self.assertEqual(rank.create_rank_card.call_args.args[4], expected)
+
+    async def recent(self, *pages, total=99):
+        get = mock.AsyncMock(side_effect=[{'userGames': [{'matchingMode': mode, 'seasonId': season, 'mmrAfter': 5000} for mode, season in page],
+                                           'next': 1} for page in pages])
+        games = await rank.fetch_recent_ranked(mock.Mock(api_client=mock.Mock(get=get)), 'u1', 43,
+                                               asyncio.ensure_future(mock.AsyncMock(return_value={'totalGames': total})()))
+        return len(games), get.await_count
+
+    async def test_recent_games_read_past_normal_games(self):
+        normal, mixed = [(2, 0)] * 10, [(3, 43)] * 5 + [(2, 0)] * 5
+        self.assertEqual(await self.recent(mixed, normal, mixed, mixed, mixed, mixed), (20, 5))
+        self.assertEqual(await self.recent(mixed, [(3, 43)] * 2 + [(3, 41)] * 8, normal), (7, 2))
+        self.assertEqual(await self.recent(mixed, normal, mixed, normal, total=10), (10, 3))
 
     async def previous(self, *stats, user_rank=None, season=(41, '정규 시즌 12')):
         """이번 시즌, 지난 시즌 통계 응답을 차례로 주고 카드와 순위 조회를 돌려줌"""

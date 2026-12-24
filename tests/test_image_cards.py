@@ -92,7 +92,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(gallery(view).description)
         self.assertEqual(sizes(view), {'rank.webp': (2160, 1350)})
         cards.character_art.assert_awaited_once_with(90, None)
-        self.assertEqual(drawn.call_args.args[7], [('게임', '412'), ('승률', '13%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
+        self.assertEqual(drawn.call_args.args[7], [('게임', '412'), ('승률', '13.1%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
         self.assertEqual([m[1:3] for m in drawn.call_args.args[11]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
 
     async def test_most_used_skin(self):
@@ -122,7 +122,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(cards, 'rank_card', broken):
             view = await self.rank()
         self.assertIn('메테오라이트 4 **6,454** RP', text(view))
-        self.assertIn('승률 **13%**', text(view))
+        self.assertIn('승률 **13.1%**', text(view))
         self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
 
     def stats(self):

@@ -6,7 +6,7 @@ import discord
 from discord import ui
 from discord.ext import commands
 from discord import app_commands
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Dict, List, Optional, Tuple
 from client import ERClient
 
 from commands.rating import current_cuts
@@ -25,6 +25,8 @@ logger = get_logger('랭크')
 
 
 RECENT_GAMES = 20
+# 한 쪽에 모든 모드의 게임 10개. 일반 게임이 많은 유저도 랭크 20게임을 채우는 상한
+RECENT_PAGES = 10
 TIER_ICON_URL = "https://cdn.mongsil.dev/mongsilbot/tier2/{icon}.png"
 
 
@@ -50,21 +52,24 @@ def next_goal(tier: str, mmr: int, cuts: Tuple[Optional[int], Optional[int]]) ->
     return label, target - mmr, min(max(ratio, 0.0), 1.0)
 
 
-async def fetch_recent_ranked(client: ERClient, user_id: str, season_id: int) -> List[Dict[str, Any]]:
-    """이번 시즌 최근 랭크 게임, 최신순. 실패하면 빈 목록"""
+async def fetch_recent_ranked(client: ERClient, user_id: str, season_id: int, stats: Awaitable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """이번 시즌 최근 랭크 게임, 최신순. stats는 시즌 게임 수를 확인할 통계 요청. 실패하면 빈 목록"""
     games: List[Dict[str, Any]] = []
     url = f"{config.api_url}/user/games/uid/{user_id}"
     try:
-        for _ in range(2):
+        for _ in range(RECENT_PAGES):
             data = await client.api_client.get(url, ttl=300)
             if not data:
                 break
-            for game in data.get('userGames', []):
-                if game.get('matchingMode') == 3 and game.get('seasonId') == season_id and game.get('mmrAfter') is not None:
-                    games.append(game)
-            if len(games) >= RECENT_GAMES or not data.get('next'):
+            ranked = [g for g in data.get('userGames') or [] if g.get('matchingMode') == 3]
+            games += [g for g in ranked if g.get('seasonId') == season_id and g.get('mmrAfter') is not None]
+            if len(games) >= RECENT_GAMES or not data.get('next') or any((g.get('seasonId') or season_id) < season_id for g in ranked):
+                break
+            if len(games) >= int((await stats).get('totalGames', 0)):
                 break
             url = f"{config.api_url}/user/games/uid/{user_id}?next={data['next']}"
+    except NoRankedStatsError:
+        return []
     except Exception as e:
         logger.warning(f"최근 게임 조회 실패, 흐름 없이 표시: {e}")
     return games[:RECENT_GAMES]
@@ -81,7 +86,7 @@ def flow(recent: List[Dict[str, Any]]) -> Tuple[List[int], int, int]:
 def season_stats(stats: Dict[str, Any]) -> List[Tuple[str, str]]:
     games = int(stats.get('totalGames', 0))
     # 탑1은 솔로 승률과 같은 지표
-    return [('게임', f'{games:,}'), ('승률', f"{visual.fixed(int(stats.get('totalWins', 0)) / games * 100 if games else 0)}%"),
+    return [('게임', f'{games:,}'), ('승률', f"{visual.fixed(int(stats.get('totalWins', 0)) / games * 100 if games else 0, 1)}%"),
             ('평균 순위', f"{visual.fixed(float(stats.get('averageRank', 0)), 1)}위"), ('평균 킬', f"{float(stats.get('averageKills', 0)):.1f}"),
             ('평균 어시', f"{float(stats.get('averageAssistants', 0)):.1f}")]
 
@@ -248,10 +253,11 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
         )
 
     try:
+        loading = asyncio.ensure_future(fetch_user_stats_solo(client, user_id, season_id))
         stats, user_rank, recent, skins = await asyncio.gather(
-            fetch_user_stats_solo(client, user_id, season_id),
+            loading,
             fetch_user_rank(client, user_id, season_id),
-            fetch_recent_ranked(client, user_id, season_id),
+            fetch_recent_ranked(client, user_id, season_id, loading),
             cards.player_skins(nickname) if ask_labs else asyncio.sleep(0, {}),
         )
     except NoRankedStatsError:
