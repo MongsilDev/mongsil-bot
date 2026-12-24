@@ -613,7 +613,7 @@ def _hero(card: Card, y: float, parts: Sequence[Tuple[str, str]]) -> float:
 
 def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], loadout: Sequence[Tuple[str, str]],
                    art: Optional[Art], season: str = '', mates: Sequence[Tuple[str, str, Optional[Art]]] = ()) -> bytes:
-    """티어와 수치, 잘 맞는 실험체. loadout은 가장 많이 쓰는 특성과 전술 스킬. mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
+    """티어와 수치, 잘 맞는 팀원. loadout은 가장 많이 쓰는 특성과 전술 스킬. mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
     base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
     dim, top, split = mix(low, INK, .75), 176, 252
@@ -628,7 +628,7 @@ def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str,
     _stats(card, top + 32, [*stats, *loadout], dim)
     if mates:
         card.rect(PAD, split, W - PAD, split + 1, mix(low, INK, .16))
-        card.text(PAD, split + 30, '잘 맞는 실험체', LABEL, dim)
+        card.text(PAD, split + 30, '잘 맞는 팀원', LABEL, dim)
         card.text(W - PAD, split + 30, season, LABEL, dim, align='r')
         _people(card, split + 74, mates, mix(low, base, .25), dim, 'Bold')
     return card.bytes()
