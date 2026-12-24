@@ -57,8 +57,9 @@ FONT_FILES = [
 ]
 _fonts: Dict[Tuple[int, bool], ImageFont.FreeTypeFont] = {}
 
-# 2배로 그린 뒤 줄여 계단 현상 제거
-SCALE = 2
+# 폭 720 기준 출력 배율과 계단 현상을 없애는 여분 배율
+OUT, OVER = 3, 2
+SCALE = OUT * OVER
 
 
 def colour(name: str) -> discord.Colour:
@@ -70,16 +71,20 @@ def tier_colour(icon: str) -> discord.Colour:
 
 
 def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    return font_px(size * SCALE, bold)
+
+
+def font_px(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     key = (size, bold)
     if key not in _fonts:
         for path, index in FONT_FILES:
             try:
-                _fonts[key] = ImageFont.truetype(path.format(w='Bold' if bold else 'Regular'), size * SCALE, index=index)
+                _fonts[key] = ImageFont.truetype(path.format(w='Bold' if bold else 'Regular'), size, index=index)
                 break
             except OSError:
                 continue
         else:
-            _fonts[key] = ImageFont.load_default(size * SCALE)
+            _fonts[key] = ImageFont.load_default(size)
     return _fonts[key]
 
 
@@ -112,7 +117,7 @@ def _canvas(w: int, h: int) -> Tuple[Image.Image, ImageDraw.ImageDraw]:
 
 def _png(img: Image.Image) -> bytes:
     out = io.BytesIO()
-    img.resize((img.width // SCALE, img.height // SCALE), Image.LANCZOS).save(out, 'PNG', optimize=True)
+    img.resize((img.width // OVER, img.height // OVER), Image.LANCZOS).save(out, 'PNG', optimize=True)
     return out.getvalue()
 
 
@@ -124,7 +129,7 @@ def _mix(a: Tuple[int, int, int], b: Tuple[int, int, int], t: float) -> Tuple[in
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-def _smooth(line: Sequence[Tuple[float, float]], steps: int = 10) -> List[Tuple[float, float]]:
+def _smooth(line: Sequence[Tuple[float, float]], steps: int = 24) -> List[Tuple[float, float]]:
     """단조 3차 보간. 점 사이를 곡선으로 잇되 최고와 최저를 넘지 않음"""
     n = len(line)
     if n < 3:

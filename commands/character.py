@@ -36,12 +36,19 @@ def head_line(combo: Combo) -> str:
     return f"{combo.label} {combo.games:,}게임" + (f", {combo.caution}" if combo.caution else "")
 
 
+def rank_line(combo: Combo) -> str:
+    return f'{combo.ranks.total}개 중 {combo.ranks.score}위'
+
+
 def stat_items(combo: Combo) -> List[tuple]:
-    return [('평균 순위', f'{combo.place:.2f}위'), ('승률', f'{combo.win:.1f}%'), ('픽률', f'{combo.pick:.2f}%')]
+    """이름, 값, 전체 조합 가운데 순위. 「위」는 순위에만 붙이고 평균 순위 값에는 붙이지 않음"""
+    ranks = combo.ranks
+    return [('평균 순위', f'{combo.place:.2f}', f'{ranks.place}위'), ('승률', f'{combo.win:.1f}%', f'{ranks.win}위'),
+            ('픽률', f'{combo.pick:.2f}%', f'{ranks.pick}위')]
 
 
 def place_text(mate: Mate) -> str:
-    return f'평균 {mate.place:.2f}위'
+    return f'평균 순위 {mate.place:.2f}'
 
 
 class CharacterView(CooldownLayoutView):
@@ -54,10 +61,15 @@ class CharacterView(CooldownLayoutView):
     async def build(self) -> 'CharacterView':
         combo = self.combo
         mates, season = labs_tier.mates(combo)
-        art, *faces = await asyncio.gather(cards.art_of(combo.key),
-                                           *(cards.face_of(m.key) for m in mates))
-        image = await cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), combo.loadout, art,
-                                   season, [(m.title, place_text(m), face) for m, face in zip(mates, faces)])
+        many = len(labs_tier.weapons_of(combo.char)) > 1
+        art, weapons, icons, faces = await asyncio.gather(
+            cards.art_of(combo.key), cards.weapon_icons() if many else asyncio.sleep(0),
+            asyncio.gather(*(cards.loadout_icon(*used.icon) for used in combo.loadout)), asyncio.gather(*(cards.face_of(m.key) for m in mates)))
+        image = await cards.render(
+            cards.character_card, combo.title, head_line(combo), combo.grade, (combo.ranks.total, combo.ranks.score), stat_items(combo),
+            [(used.label, used.name, used.share, icon) for used, icon in zip(combo.loadout, icons)], art,
+            season, [(m.title, place_text(m), face) for m, face in zip(mates, faces)],
+            (weapons, labs_tier.WEAPON_ORDER.index(combo.weapon)) if weapons and combo.weapon in labs_tier.WEAPON_ORDER else None)
         # 그리는 동안 다른 무기를 눌렀으면 나중에 누른 쪽만 반영
         if self.combo != combo:
             return self
@@ -67,7 +79,8 @@ class CharacterView(CooldownLayoutView):
             self.add_item(ui.MediaGallery(discord.MediaGalleryItem(visual.attach(self, 'character.webp', image))))
         else:
             items = [ui.TextDisplay(f"### {combo.title}\n-# {head_line(combo)}"),
-                     ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어", *(f'{k} **{v}**' for k, v in (*stat_items(combo), *combo.loadout))]))]
+                     ui.TextDisplay(" | ".join([f"**{combo.grade}** 티어 {rank_line(combo)}", *(f'{k} **{v}** {rank}' for k, v, rank in stat_items(combo)),
+                                               *(f'{used.label} **{used.name}** {used.share}' for used in combo.loadout)]))]
             if mates:
                 items += [ui.Separator(), ui.TextDisplay("\n".join(
                     [f"잘 맞는 팀원\n-# {season}", *(f'{m.title} **{place_text(m)}**' for m in mates)]))]

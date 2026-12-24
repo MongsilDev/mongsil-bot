@@ -97,7 +97,7 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(cards, 'cut_card', side_effect=cards.cut_card) as cut:
             view = asyncio.run(rating.create_rating_layout(data, '정규 시즌 12', 41, mock.Mock(), ranked))
             self.assertEqual(list(visual.attached(view)), ['cut.webp'])
-            self.assertLessEqual(Image.open(io.BytesIO(visual.attached(view)['cut.webp'])).height, 1080 * 350 / 550)
+            self.assertLessEqual(Image.open(io.BytesIO(visual.attached(view)['cut.webp'])).height, cards.W * cards.SCALE * 350 / 550)
             self.assertFalse([c for c in view.walk_children() if hasattr(c, 'content')])
             self.assertEqual(cut.call_args.args[1][0], ('이터니티 300위', '10', '8,600', '', '8,610', '8,590~8,700'))
             self.assertEqual(cut.call_args.args[5], [('1위', '11,000'), ('100위', '10,703'), ('500위', '9,503')])

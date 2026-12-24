@@ -126,7 +126,7 @@ async def picture_of(asset: Optional[discord.Asset]) -> Optional[bytes]:
     if not asset:
         return None
     try:
-        return await asyncio.wait_for(asset.replace(size=128, static_format='png').read(), 1.5)
+        return await asyncio.wait_for(asset.replace(size=256, static_format='png').read(), 1.5)
     except (discord.DiscordException, aiohttp.ClientError, asyncio.TimeoutError):
         return None
 

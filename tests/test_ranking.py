@@ -137,9 +137,9 @@ class RankingTest(unittest.IsolatedAsyncioTestCase):
             return [cards.Standing(i, '가나다라마바사아자차카타파하거너', 11031, 1204, 1204, 10.0, '10', '▼99', **kw) for i in range(start, start + count)]
         for given, tiers in ((rows(1, 10), False), (rows(991, 10), False), (rows(1, 1), False), (rows(1, 8, member='긴 별명' * 8, place='아시아1 1,000위'), True)):
             image = Image.open(io.BytesIO(cards.ranking_card('아주 긴 서버 이름을 쓰는 곳 순위', ['정규 시즌 13'], given, 0, None, True, tiers)))
-            self.assertEqual(image.width, 1080)
+            self.assertEqual(image.width, 2160)
             # PC 디스코드에서 폭 550px을 유지하는 높이
-            self.assertLessEqual(image.height, 687)
+            self.assertLessEqual(image.height, 1374)
 
     def test_change_only_within_recorded_ranks(self):
         before = {f'u{i}': i for i in range(1, 101)}

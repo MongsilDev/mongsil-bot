@@ -14,10 +14,10 @@ from commands import character
 from utils import cards, errors, labs_cut, labs_tier, visual
 
 
-def combo(char, name, weapon, weapon_name, n, key='Nadine', ep=20, grade='S'):
+def combo(char, name, weapon, weapon_name, n, key='Nadine', ep=20, grade='S', score=1.0, z=.5):
     return {'char': char, 'key': key, 'name': name, 'weapon': weapon, 'weaponName': weapon_name, 'grade': grade,
-            'n': n, 'ep': ep, 'place': 4.17, 'win': 14.5, 'pick': 2.25, 'dn': 200,
-            'traits': [['취약', 3, 20, 1.2, 1], ['흡혈마', 9, 180, None, 2]], 'tac': [['블링크', 9, 150, 1, 30]]}
+            'n': n, 'ep': ep, 'score': score, 'z': z, 'place': 4.17, 'win': 14.5, 'pick': 2.25, 'dn': 200,
+            'traits': [['취약', 3, 20, 1.2, 1], ['흡혈마', 9, 180, None, 7000401]], 'tac': [['블링크', 9, 150, 1, 30]]}
 
 
 BOW, CROSSBOW = combo(6, '나딘', 7, '활', 337), combo(6, '나딘', 8, '석궁', 743)
@@ -93,13 +93,13 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         view = await character.CharacterView(character.pick('나딘'), 1).build()
         self.assertEqual(labels(view), [('석궁', True), ('활', False), ('Labs 티어', False)])
         self.assertIn('/er/tier/nadine-crossbow', [b.url for b in view.walk_children() if isinstance(b, discord.ui.Button)][-1])
-        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(1080, 549)])
+        self.assertEqual([Image.open(io.BytesIO(data)).size for data in visual.attached(view).values()], [(2160, 1170)])
         with mock.patch.object(cards, 'render', mock.AsyncMock(return_value=None)):
             await view.build()
         self.assertEqual(visual.attached(view), {})
-        self.assertIn('핵심 특성 **흡혈마 90%** | 전술 스킬 **블링크 75%**', "\n".join(
+        self.assertIn('**S** 티어 5개 중 3위 | 평균 순위 **4.17** 4위 | 승률 **14.5%** 4위 | 픽률 **2.25%** 4위 | 핵심 특성 **흡혈마** 90% | 전술 스킬 **블링크** 75%', "\n".join(
             c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
-        self.assertIn('동료1 **평균 3.90위**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
+        self.assertIn('동료1 **평균 순위 3.90**', "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay)))
 
     async def test_weapon_button(self):
         view = await character.CharacterView(character.pick('나딘'), 1).build()
@@ -116,7 +116,28 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         await call
         self.assertEqual((view.combo.weapon_name, labels(view)[:2]), ('활', [('석궁', False), ('활', True)]))
         mine.edit_original_response.assert_awaited_once()
-        self.assertIn(mock.call('half/Nadine.v1'), cards.labs_image.await_args_list)
+        self.assertIn(mock.call('half-lg/Nadine.v1'), cards.labs_image.await_args_list)
+
+    def test_ranks_follow_labs_table(self):
+        rows = [combo(1, 'a', 1, '', 50, score=2.0, z=.90, grade='A'), combo(2, 'b', 1, '', 40, score=2.0, z=.91, grade='A'),
+                combo(3, 'c', 1, '', 10, score=2.0, z=.80, grade='S'), combo(4, 'd', 1, '', 60, score=3.1, z=1.5)]
+        rows[0]['place'], rows[3]['win'], rows[2]['pick'] = 3.9, 20.0, 9.0
+        self.assertEqual([tuple(r) for r in labs_tier._ranks(rows)], [(4, 4, 1, 2, 3), (4, 3, 3, 3, 4), (4, 2, 4, 4, 1), (4, 1, 2, 1, 2)])
+
+    async def test_icons(self):
+        def picture(size):
+            out = io.BytesIO()
+            Image.new('RGBA', size, (200, 60, 60, 255)).save(out, 'PNG')
+            return out.getvalue()
+        pictures = {'trait/7000401.v1': picture((64, 64)), 'tac/30.v1': picture((64, 64)), 'weapons.v2': picture((64 * 23, 64))}
+        for found in (pictures, {}):
+            cards.labs_image.side_effect = lambda name, kind='webp': found.get(name)
+            with mock.patch.object(cards, 'character_card', side_effect=cards.character_card) as drawn:
+                view = await character.CharacterView(character.pick('나딘')).build()
+            self.assertEqual(list(visual.attached(view)), ['character.webp'])
+            *_, loadout, _, _, _, weapon = drawn.call_args.args
+            self.assertEqual([icon for *_, icon in loadout], [found.get('trait/7000401.v1'), found.get('tac/30.v1')])
+            self.assertEqual(weapon, (found['weapons.v2'], 7) if found else None)
 
     async def test_late_card_does_not_replace_newer_weapon(self):
         view = character.CharacterView(character.pick('나딘'), 1)

@@ -27,7 +27,7 @@ from utils.visual import COLOURS, GRADE_COLOURS, KST, TIER_COLOURS, _hex as rgb,
 logger = get_logger('카드')
 
 ROOT = Path(__file__).resolve().parent.parent
-W, SCALE, PAD = 720, 1.5, 28
+W, SCALE, PAD = 720, 3, 28
 # PC 디스코드에서 34, 18, 16, 13px. 채팅 글자는 16px
 HERO, NAME, VALUE, LABEL = 44, 24, 21, 17
 INK = (247, 248, 250)
@@ -85,8 +85,9 @@ async def face_of(key: Optional[str]) -> Optional[Art]:
 
 
 async def _half(name: str) -> Optional[Art]:
-    data, faces = await asyncio.gather(labs_image(f'{name}.v1'), labs_faces())
-    return Art(data, faces.get(name.split('/')[1], ())) if data else None
+    folder, key = name.split('/')
+    data, faces = await asyncio.gather(labs_image(f'{folder}-lg/{key}.v1'), labs_faces())
+    return Art(data, faces.get(key, ())) if data else None
 
 
 async def _face(half: str, face: str) -> Optional[Art]:
@@ -95,6 +96,16 @@ async def _face(half: str, face: str) -> Optional[Art]:
         return art
     data = await labs_image(f'{face}.v2')
     return Art(data) if data else None
+
+
+async def loadout_icon(kind: str, code: Optional[int]) -> Optional[bytes]:
+    """kind는 핵심 특성 trait, 전술 스킬 tac"""
+    return await labs_image(f'{kind}/{code}.v1') if code else None
+
+
+async def weapon_icons() -> Optional[bytes]:
+    """무기 아이콘을 코드 순서로 한 줄에 놓은 그림"""
+    return await labs_image('weapons.v2', 'png')
 
 
 async def labs_faces() -> Dict[str, Sequence[Sequence[float]]]:
@@ -139,14 +150,14 @@ async def player_skins(nickname: str) -> Dict[int, int]:
     return {}
 
 
-async def labs_image(name: str) -> Optional[bytes]:
+async def labs_image(name: str, kind: str = 'webp') -> Optional[bytes]:
     """labs에 있는 실험체 그림. 실패하면 10분 동안 다시 받지 않음"""
     until, data = _art.get(name, (0.0, None))
     if data or time.monotonic() < until:
         return data
     try:
         session = await api_client.get_session()
-        async with session.get(f"{config.labs_url}/img/er/{name}.webp",
+        async with session.get(f"{config.labs_url}/img/er/{name}.{kind}",
                                timeout=aiohttp.ClientTimeout(total=ART_TIMEOUT)) as response:
             if response.status == 200 and response.content_type.startswith('image/'):
                 data = await response.read()
@@ -165,7 +176,7 @@ def px(v: float) -> int:
 @lru_cache(maxsize=64)
 def font(size: int, weight: str = 'Bold', noto: bool = False) -> ImageFont.FreeTypeFont:
     if noto:
-        return visual.font(round(size * SCALE / visual.SCALE), weight != 'Medium')
+        return visual.font_px(px(size), weight != 'Medium')
     return ImageFont.truetype(str(ROOT / f'assets/fonts/Pretendard-{weight}.otf'), px(size))
 
 
@@ -222,6 +233,17 @@ class Card:
         ImageDraw.Draw(mask).ellipse((0, 0, size * 3 - 1, size * 3 - 1), fill=255)
         mask = mask.resize((size, size), Image.Resampling.BOX)
         self.image.paste(face, (px(x - radius), px(y - radius)), ImageChops.multiply(face.getchannel('A'), mask))
+
+    def icon(self, x: float, y: float, size: float, data: bytes) -> None:
+        picture = Image.open(io.BytesIO(data)).convert('RGBA').resize((px(size), px(size)), Image.Resampling.LANCZOS)
+        self.image.paste(picture, (px(x), px(y)), picture)
+
+    def stencil(self, x: float, y: float, size: float, strip: bytes, index: int, colour) -> None:
+        """한 줄에 놓인 단색 아이콘 가운데 index번째 자리"""
+        alpha = Image.open(io.BytesIO(strip)).convert('RGBA').getchannel('A')
+        side = alpha.height
+        mask = alpha.crop((side * index, 0, side * (index + 1), side)).resize((px(size), px(size)), Image.Resampling.LANCZOS)
+        self.image.paste(colour, (px(x), px(y)), mask)
 
     def bytes(self) -> bytes:
         out = io.BytesIO()
@@ -288,7 +310,7 @@ def _paste_side(card: Card, art: Art, width: float, height: float) -> None:
 
 
 def _paste_tier(card: Card, icon: str, x: float, y: float, size: float) -> None:
-    badge = Image.open(ROOT / f'web/static/tier/{icon}.png').convert('RGBA').resize((px(size), px(size)), Image.Resampling.LANCZOS)
+    badge = Image.open(ROOT / f'assets/tier/{icon}.webp').convert('RGBA').resize((px(size), px(size)), Image.Resampling.LANCZOS)
     card.image.paste(badge, (px(x), px(y)), badge)
 
 
@@ -602,6 +624,29 @@ def _stats(card: Card, y: float, stats: Sequence[Tuple[str, str]], dim) -> None:
         x += cell + min(gap, 110)
 
 
+ICON = 22
+
+
+def _facts(card: Card, y: float, facts: Sequence[Tuple[str, str, str, Optional[bytes]]], dim) -> None:
+    """이름, 값, 값 아래 보조 수치를 같은 간격으로 한 줄에. 아이콘은 값 앞"""
+    size = VALUE
+    while True:
+        cells = [max(card.width(name, LABEL), card.width(value, size, 'Bold') + (ICON + 6 if icon else 0), card.width(note, LABEL))
+                 for name, value, note, icon in facts]
+        gap = (W - PAD * 2 - sum(cells)) / max(1, len(cells) - 1)
+        if gap >= 20 or size <= LABEL:
+            break
+        size -= 1
+    x = float(PAD)
+    for (name, value, note, icon), cell in zip(facts, cells):
+        card.text(x, y, name, LABEL, dim)
+        if icon:
+            card.icon(x, y + 26 - size * .36 - ICON / 2, ICON, icon)
+        card.text(x + (ICON + 6 if icon else 0), y + 26, value, size, weight='Bold')
+        card.text(x, y + 49, note, LABEL, dim)
+        x += cell + min(gap, 110)
+
+
 def _hero(card: Card, y: float, parts: Sequence[Tuple[str, str]]) -> float:
     """큰 숫자와 단위. 끝난 자리를 돌려줌"""
     x = PAD - 2.0
@@ -611,21 +656,27 @@ def _hero(card: Card, y: float, parts: Sequence[Tuple[str, str]]) -> float:
     return x
 
 
-def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], loadout: Sequence[Tuple[str, str]],
-                   art: Optional[Art], season: str = '', mates: Sequence[Tuple[str, str, Optional[Art]]] = ()) -> bytes:
-    """티어와 수치, 잘 맞는 팀원. loadout은 가장 많이 쓰는 특성과 전술 스킬. mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
+def character_card(title: str, line: str, grade: str, rank: Tuple[int, int], stats: Sequence[Tuple[str, str, str]],
+                   loadout: Sequence[Tuple[str, str, str, Optional[bytes]]], art: Optional[Art], season: str = '',
+                   mates: Sequence[Tuple[str, str, Optional[Art]]] = (), weapon: Optional[Tuple[bytes, int]] = None) -> bytes:
+    """티어와 수치, 잘 맞는 팀원. rank는 전체 조합 수와 그 가운데 순위, stats는 이름, 값, 순위. loadout은 가장 많이 쓰는 특성과 전술 스킬의
+    이름, 비율, 아이콘. mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림. weapon은 무기 아이콘 줄과 그 안의 자리"""
     base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)
-    dim, top, split = mix(low, INK, .75), 176, 252
+    dim, soft, top, split = mix(low, INK, .75), mix(bg, INK, .75), 176, 276
     card = Card(split + (114 if mates else 0), bg)
     if art:
         _paste_art(card, art, top)
-    card.text(PAD, 44, title, NAME, limit=400, weight='Bold')
-    card.text(PAD, 70, line, LABEL, mix(bg, INK, .75))
-    width = card.text(PAD - 1, 146, grade, HERO, tint, 'Bold')
-    card.text(PAD + 6 + width, 146, '티어', VALUE)
+    if weapon:
+        card.stencil(PAD - 2, 23, 26, *weapon, soft)
+    card.text(PAD + (30 if weapon else 0), 44, title, NAME, limit=370, weight='Bold')
+    card.text(PAD, 70, line, LABEL, soft)
+    x = PAD + 6 + card.text(PAD - 1, 146, grade, HERO, tint, 'Bold')
+    x += card.text(x, 146, '티어', VALUE) + 18
+    x += card.text(x, 146, f'{rank[0]}개 중', LABEL, soft) + 6
+    card.text(x, 146, f'{rank[1]}위', VALUE, weight='Bold')
     card.rect(0, top, W, card.image.height / SCALE, low)
-    _stats(card, top + 32, [*stats, *loadout], dim)
+    _facts(card, top + 32, [*((*stat, None) for stat in stats), *loadout], dim)
     if mates:
         card.rect(PAD, split, W - PAD, split + 1, mix(low, INK, .16))
         card.text(PAD, split + 30, '잘 맞는 팀원', LABEL, dim)
@@ -674,7 +725,14 @@ def playtime_card(nickname: str, minutes: int, compare: str, stats: Sequence[Tup
 
 
 def _curve(card: Card, points: Sequence[Tuple[float, float]], colour, width: float = 3) -> None:
-    card.shape(colour, lambda d, at: d.line([at(x, y) for x, y in points], fill=255, width=round(width * SCALE * 3), joint='curve'))
+    card.shape(colour, lambda d, at: d.line([at(x, y) for x, y in points], fill=255, width=round(width * SCALE * 3), joint='curve'),
+               _around(points, width))
+
+
+def _around(points: Sequence[Tuple[float, float]], margin: float = 0) -> Tuple[float, float, float, float]:
+    """점을 모두 담는 자리"""
+    xs, ys = zip(*points)
+    return min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin
 
 
 def concurrent_card(count: int, stats: Sequence[Tuple[str, str]], points: Sequence[Tuple[datetime, float]]) -> bytes:
@@ -699,8 +757,8 @@ def concurrent_card(count: int, stats: Sequence[Tuple[str, str]], points: Sequen
         return bottom - v / high * (bottom - top)
 
     curve = visual._smooth([(at_x(t), at_y(v)) for t, v in points])
-    card.shape(mix(low, base, .22), lambda d, at: d.polygon(
-        [at(x, y) for x, y in [(left, bottom), *curve, (right, bottom)]], fill=255))
+    area = [(left, bottom), *curve, (right, bottom)]
+    card.shape(mix(low, base, .22), lambda d, at: d.polygon([at(x, y) for x, y in area], fill=255), _around(area))
     for v in visual._ticks(0, high, 3):
         if v <= high:
             card.rect(left, at_y(v), right, at_y(v) + 1, line)
@@ -830,7 +888,7 @@ def _outlook(card: Card, rows: Sequence[Outlook], now: datetime, left: float, ri
     card.rect(x_now - .7, top, x_now + .7, bottom, mix(bg, INK, .45))
     for _, colour, past, future in (row for row in rows if row[3]):
         band = [at_point(*past[-1])] + [at_point(t, hi) for t, _, _, hi in future] + [at_point(t, lo) for t, _, lo, _ in reversed(future)]
-        card.shape(mix(bg, rgb(colour), .3), lambda d, to: d.polygon([to(x, y) for x, y in band], fill=255))
+        card.shape(mix(bg, rgb(colour), .3), lambda d, to: d.polygon([to(x, y) for x, y in band], fill=255), _around(band))
     for _, colour, past, future in rows:
         ink = mix(rgb(colour), (255, 255, 255), .2)
         done, ahead = [at_point(t, v) for t, v in past], [at_point(*past[-1])] + [at_point(t, v) for t, v, _, _ in future]

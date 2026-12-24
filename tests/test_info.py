@@ -70,8 +70,8 @@ class InfoTest(unittest.IsolatedAsyncioTestCase):
         usage = cards.Usage([0] * 29 + [1200], '11/25', [('이터컷', 9999)] * 5, features)
         for picked in (usage, usage._replace(days=[1] * 7, top=[('랭크', 7)], features=[]), usage._replace(days=[], top=[]), None):
             image = Image.open(io.BytesIO(cards.info_card('이터널리턴 새벽에만 모이는 아주 긴 이름의 서버', '멤버 1명', None, FACTS, picked)))
-            self.assertEqual(image.width, 1080)
-            self.assertLessEqual(image.height, 687)
+            self.assertEqual(image.width, 2160)
+            self.assertLessEqual(image.height, 1374)
 
     async def test_text_when_drawing_fails(self):
         self.use(0)

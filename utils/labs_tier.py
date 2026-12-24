@@ -17,10 +17,30 @@ WEAPON_KEYS = {
     10: 'assaultrifle', 11: 'sniperrifle', 13: 'hammer', 14: 'axe', 15: 'onehandsword', 16: 'twohandsword', 18: 'dualsword',
     19: 'spear', 20: 'nunchaku', 21: 'rapier', 22: 'guitar', 23: 'camera', 24: 'arcana', 25: 'vfarm',
 }
+# labs 무기 아이콘 그림(weapons.v2.png)에 놓인 순서
+WEAPON_ORDER = tuple(WEAPON_KEYS)
 
 # labs 실험체 화면과 같은 기준. 순위 표준편차 2.3, 표본이 적은 조합을 당기는 값 3000, 95% 구간 1.96
 PLACE_SD, PAIR_K, SURE = 2.3, 3000, 1.96
 MATES = 3
+GRADES = 'SABCD'
+
+
+class Ranks(NamedTuple):
+    """같은 패치의 전체 조합 가운데 몇 번째인지. labs 티어표를 그 열로 정렬했을 때의 번호"""
+    total: int
+    score: int
+    place: int
+    win: int
+    pick: int
+
+
+class Used(NamedTuple):
+    """가장 많이 쓴 핵심 특성이나 전술 스킬. icon은 labs 아이콘 폴더와 코드"""
+    label: str
+    name: str
+    share: str
+    icon: Tuple[str, Optional[int]]
 
 
 class Combo(NamedTuple):
@@ -36,7 +56,8 @@ class Combo(NamedTuple):
     win: float
     pick: float
     caution: str
-    loadout: Tuple[Tuple[str, str], ...] = ()
+    ranks: Ranks
+    loadout: Tuple[Used, ...] = ()
 
     @property
     def title(self) -> str:
@@ -57,13 +78,13 @@ class Mate(NamedTuple):
 _built: Dict[str, tuple] = {}
 
 
-def _loadout(c: dict) -> Tuple[Tuple[str, str], ...]:
-    """상위 1,000명이 가장 많이 쓴 핵심 특성과 전술 스킬. 항목은 이름과 비율"""
+def _loadout(c: dict) -> Tuple[Used, ...]:
+    """상위 1,000명이 가장 많이 쓴 핵심 특성과 전술 스킬"""
     found = []
-    for label, key in (('핵심 특성', 'traits'), ('전술 스킬', 'tac')):
+    for label, key, icon in (('핵심 특성', 'traits', 'trait'), ('전술 스킬', 'tac', 'tac')):
         used = max(c.get(key) or [], key=lambda t: t[2], default=None)
         if used and c.get('dn'):
-            found.append((label, f"{used[0]} {used[2] / c['dn'] * 100:.0f}%"))
+            found.append(Used(label, used[0], f"{used[2] / c['dn'] * 100:.0f}%", (icon, used[4] if len(used) > 4 else None)))
     return tuple(found)
 
 
@@ -71,6 +92,19 @@ def _views(data: dict) -> List[dict]:
     """labs 티어 화면의 기본 탭과 같은 순서. 기록이 모인 가장 새 패치, 그다음 나머지 패치"""
     patches = [v for v in data.get('views') or [] if str(v.get('id', '')).startswith('patch-')]
     return sorted(patches, key=lambda v: not v.get('ready'))
+
+
+def _ranks(rows: List[dict]) -> List[Ranks]:
+    """labs 티어표의 정렬(sortCombos)과 같은 순서. 값이 같으면 게임 수가 많은 쪽이 앞이고, 점수는 그 전에 등급과 z를 봄"""
+    orders = (lambda c: (-c['score'], GRADES.index(c['grade']), -c['z'], -c['n']), lambda c: (c['place'], -c['n']),
+              lambda c: (-c['win'], -c['n']), lambda c: (-c['pick'], -c['n']))
+    places = []
+    for order in orders:
+        numbers = [0] * len(rows)
+        for number, i in enumerate(sorted(range(len(rows)), key=lambda i: order(rows[i])), 1):
+            numbers[i] = number
+        places.append(numbers)
+    return [Ranks(len(rows), *numbers) for numbers in zip(*places)]
 
 
 def combos() -> List[Combo]:
@@ -83,11 +117,11 @@ def combos() -> List[Combo]:
         thin, few = rule.get('thin', 30), rule.get('few', 10)
         found: Dict[Tuple[int, int], Combo] = {}
         for view in _views(data):
-            for c in view['combos']:
+            for c, ranks in zip(view['combos'], _ranks(view['combos'])):
                 # 기록이 모이기 전 패치에 새로 나온 실험체는 그 패치 기록으로 채움
                 found.setdefault((c['char'], c['weapon']), Combo(
                     c['char'], c['weapon'], c['key'], c['name'], c['weaponName'], view['label'], c['grade'], c['n'], c['place'],
-                    c['win'], c['pick'], '기록 적음' if c['n'] < thin else '소수 유저' if c['ep'] < few else '', _loadout(c)))
+                    c['win'], c['pick'], '기록 적음' if c['n'] < thin else '소수 유저' if c['ep'] < few else '', ranks, _loadout(c)))
         _built['tier'] = (data, sorted(found.values(), key=lambda c: -c.games))
     return _built['tier'][1]
 
