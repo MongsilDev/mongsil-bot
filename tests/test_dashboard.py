@@ -52,6 +52,20 @@ class ErrorTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await server.document('terms.html')(make_request()), ('terms.html', {'rail': None}))
 
 
+class CrawlerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_sitemap_paths_are_crawlable(self):
+        with mock.patch.object(server, 'base_url', 'https://example.test'), \
+                mock.patch.object(server, 'client', SimpleNamespace(is_ready=lambda: False), create=True):
+            rules = await server.ready_middleware(make_request(path='/robots.txt'), server.robots)
+            urls = await server.sitemap(make_request(path='/sitemap.xml'))
+        blocked = [line.removeprefix('Disallow: ') for line in rules.text.splitlines() if line.startswith('Disallow: ')]
+        self.assertIn('Sitemap: https://example.test/sitemap.xml', rules.text)
+        self.assertEqual(urls.content_type, 'application/xml')
+        for path in server.CANONICAL_PATHS:
+            self.assertIn(f'<loc>https://example.test{path}</loc>', urls.text)
+            self.assertFalse(path.startswith(tuple(blocked)))
+
+
 class ViewerTest(unittest.IsolatedAsyncioTestCase):
     async def test_demoted_member_is_refused(self):
         member = SimpleNamespace(guild_permissions=SimpleNamespace(administrator=False, manage_guild=False))

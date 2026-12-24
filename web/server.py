@@ -353,7 +353,7 @@ async def session_middleware(request: web.Request, handler):
 @web.middleware
 async def ready_middleware(request: web.Request, handler):
     """재시작 직후 서버 목록이 비어 있는 동안 틀린 화면 대신 잠시 기다리게 함"""
-    if client.is_ready() or request.path.startswith(('/static/', '/health')):
+    if client.is_ready() or request.path.startswith(('/static/', '/health', '/robots.txt')):
         return await handler(request)
     if wants_json(request):
         response = web.json_response({'error': "몽실봇을 다시 시작하는 중입니다. 몇 초 뒤 다시 시도해주세요."}, status=503)
@@ -1318,6 +1318,19 @@ async def speculation(request: web.Request):
                         headers={'Cache-Control': 'public, max-age=86400'})
 
 
+async def robots(request: web.Request):
+    return web.Response(text=('User-agent: *\n'
+                              'Disallow: /admin\nDisallow: /api/\nDisallow: /auth/\nDisallow: /invite\nDisallow: /login\nDisallow: /servers\n\n'
+                              f'Sitemap: {base_url}/sitemap.xml\n'),
+                        headers={'Cache-Control': 'public, max-age=3600'})
+
+
+async def sitemap(request: web.Request):
+    urls = ''.join(f'<url><loc>{base_url}{path}</loc></url>' for path in CANONICAL_PATHS)
+    return web.Response(text=f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
+                        content_type='application/xml', headers={'Cache-Control': 'public, max-age=3600'})
+
+
 async def favicon(request: web.Request):
     if not client.user:
         raise web.HTTPNotFound()
@@ -1348,6 +1361,8 @@ async def start_dashboard(bot: discord.Client) -> web.AppRunner:
     app.router.add_post('/servers/{guild_id}/settings', save_setting)
     app.router.add_get('/admin', admin)
     app.router.add_get('/favicon.ico', favicon)
+    app.router.add_get('/robots.txt', robots)
+    app.router.add_get('/sitemap.xml', sitemap)
     app.router.add_get('/preview/{key}.png', preview_image)
     app.router.add_get('/terms', document('terms.html'))
     app.router.add_get('/privacy', document('privacy.html'))
