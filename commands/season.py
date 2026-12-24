@@ -29,6 +29,7 @@ SEASON_NAME_OFFSET = 9  # Season16은 시즌7이므로, 9를 빼면 됨
 SEASON_CODENAMES: Dict[int, str] = {
     39: "쁘띠 미뇽",  # 정규 시즌 11
     41: "세일링",  # 정규 시즌 12
+    43: "글로리",  # 정규 시즌 13
 }
 
 def get_season_name(season_id: int, season_name: str) -> str:

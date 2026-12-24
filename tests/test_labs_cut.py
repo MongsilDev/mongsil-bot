@@ -82,6 +82,14 @@ class LabsCutTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(':00 기준', text)
         self.assertIn('갱신 지연', text)
 
+    def test_card_marks_ended_season(self):
+        now = round(time.time())
+        for season, label in (({'end': None, 'over': True}, '정규 시즌 12 종료'), ({'end': now - 60}, '정규 시즌 12 종료'),
+                              ({'end': None}, '정규 시즌 12 |'), ({'end': now + 5 * 86400}, '정규 시즌 12 D-5')):
+            with self.subTest(season=season):
+                self.write({**FIXTURE, 'season': {**FIXTURE['season'], **season}}, updatedAt=now)
+                self.assertIn(label, self.card_text())
+
     def test_top_needs_same_season(self):
         self.top.write_text(json.dumps({'at': 0, 'season': 41, 'topRanks': [{'nickname': 'a', 'rank': 1, 'mmr': 9000}]}))
         self.assertEqual(len(labs_cut.top(41)), 1)

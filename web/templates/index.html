@@ -91,7 +91,7 @@
       <dd class="now-value">{% if live.demigod_est %}<span class="u">약 </span>{% endif %}<span class="n">{{ live.demigod|number }}</span> <span class="u u-word">RP</span></dd>
     </div>
     {% endif %}
-    {% if live.season_days is defined %}
+    {% if live.season_days is defined and live.season_days >= 0 %}
     <div class="now-row">
       <dt>시즌 종료</dt>
       <dd class="now-value"><span class="n">{{ 'D-' ~ live.season_days if live.season_days > 0 else 'D-day' }}</span></dd>

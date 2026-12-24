@@ -33,13 +33,18 @@ def _when(dt: datetime) -> str:
     return f"{discord.utils.format_dt(dt, 'D')} ({discord.utils.format_dt(dt, 'R')})"
 
 
+# 30일로 나누면 360일이 12개월이 됨
+MONTH = 365 / 12
+
+
 def span(delta: timedelta) -> str:
     days = delta.days
     if days >= 365:
-        years, months = days // 365, days % 365 // 30
+        years, months = days // 365, int(days % 365 / MONTH)
         return f"{years}년" + (f" {months}개월" if months else "")
     if days >= 30:
-        months, rest = days // 30, days % 30
+        months = max(1, int(days / MONTH))
+        rest = max(0, days - round(months * MONTH))
         return f"{months}개월" + (f" {rest}일" if rest else "")
     if days:
         return f"{days}일"

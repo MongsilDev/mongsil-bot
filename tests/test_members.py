@@ -31,6 +31,13 @@ def custom_ids(view):
     return [item.custom_id for item in view.walk_children() if getattr(item, 'custom_id', None)]
 
 
+class SpanTest(unittest.TestCase):
+    def test_no_twelve_months(self):
+        cases = {29: '29일', 30: '1개월', 60: '1개월 30일', 61: '2개월', 360: '11개월 25일', 364: '11개월 29일', 365: '1년', 725: '1년 11개월', 730: '2년'}
+        for days, text in cases.items():
+            self.assertEqual(members.span(timedelta(days=days)), text)
+
+
 class MemberEventTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         clear()

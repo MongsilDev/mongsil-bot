@@ -93,11 +93,13 @@ async def create_rating_layout(data: dict, season_name: str, season_id: Optional
         return f"{head} **{value}** RP" + (f" `24시간 {change}`" if change else "") + (f"\n-# 종료 예상 **{final}** {span}".rstrip() if final else "")
 
     sub = [season_name, SERVER_NAMES[RANKING_SERVER]]
-    if season_end:
+    # 프리 시즌에는 labs가 직전 정규 시즌을 종료 시각 없이 over로 표시
+    if (data.get('season') or {}).get('over') or (season_end and season_end <= now):
+        sub[0] += " 종료"
+    elif season_end:
         season_end = season_end.astimezone(rank_history.KST)
         days = (season_end.date() - datetime.now(rank_history.KST).date()).days
-        if days >= 0:
-            sub[0] += f" D-{days}" if days else " D-day"
+        sub[0] += f" D-{days}" if days else " D-day"
     sub.append(datetime.fromtimestamp(data.get('updatedAt', 0), rank_history.KST).strftime('%H')+':00 기준')
     cuts = [figures(*t) for t in tiers]
     if labs_cut.stale(data):
