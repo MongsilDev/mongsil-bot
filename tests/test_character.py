@@ -55,7 +55,8 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
                 json.dump(data, f)
         for patch in (mock.patch.multiple(labs_tier, **paths), mock.patch.dict(labs_cut._cache, clear=True),
                       mock.patch.dict(labs_tier._built, clear=True),
-                      mock.patch.object(cards, 'labs_image', mock.AsyncMock(return_value=None))):
+                      mock.patch.object(cards, 'labs_image', mock.AsyncMock(return_value=None)),
+                      mock.patch.object(cards, 'labs_faces', mock.AsyncMock(return_value={}))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -115,7 +116,7 @@ class CharacterTest(unittest.IsolatedAsyncioTestCase):
         await call
         self.assertEqual((view.combo.weapon_name, labels(view)[:2]), ('활', [('석궁', False), ('활', True)]))
         mine.edit_original_response.assert_awaited_once()
-        self.assertEqual(cards.labs_image.await_args_list[0].args, ('half/Nadine.v1',))
+        self.assertIn(mock.call('half/Nadine.v1'), cards.labs_image.await_args_list)
 
     async def test_late_card_does_not_replace_newer_weapon(self):
         view = character.CharacterView(character.pick('나딘'), 1)

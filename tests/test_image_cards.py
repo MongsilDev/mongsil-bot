@@ -1,5 +1,6 @@
 import asyncio
 import io
+import math
 import sys
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -42,13 +43,19 @@ def broken(*_args):
 
 
 class SkinArtTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        patch = mock.patch.object(cards, 'labs_faces', mock.AsyncMock(return_value={'1090001': [[200, 200, 40]]}))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     async def test_base_picture_when_skin_is_missing(self):
         with mock.patch.object(cards, 'labs_image', mock.AsyncMock(side_effect=lambda name: None if 'skin' in name else name.encode())):
             self.assertEqual(await cards.character_art(90, 1090002), await cards.character_art(90))
             self.assertEqual(await cards.character_face(90, 1090002), await cards.character_face(90))
         with mock.patch.object(cards, 'labs_image', mock.AsyncMock(side_effect=lambda name: name.encode())):
-            self.assertEqual(await cards.character_art(90, 1090002), b'skin-half/1090002.v1')
-            self.assertEqual(await cards.character_face(90, 1090002), b'skin/1090002.v2')
+            self.assertEqual(await cards.character_art(90, 1090002), (b'skin-half/1090002.v1', ()))
+            self.assertEqual(await cards.character_face(90, 1090002), (b'skin/1090002.v2', ()))
+            self.assertEqual(await cards.character_face(90, 1090001), (b'skin-half/1090001.v1', [[200, 200, 40]]))
 
     async def test_labs_silent(self):
         with mock.patch.dict('os.environ', LABS_BOT_TOKEN='t'), \
@@ -191,6 +198,9 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         cards._art.clear()
+        patch = mock.patch.object(cards, 'labs_faces', mock.AsyncMock(return_value={}))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     async def test_failure_is_remembered(self):
         for error in (asyncio.TimeoutError(), aiohttp.ClientConnectionError()):
@@ -202,7 +212,7 @@ class CharacterArtTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(get.call_count, 1)
 
     async def test_error_page_is_not_kept_as_image(self):
-        for kind, expected in (('text/html', None), ('image/webp', b'x')):
+        for kind, expected in (('text/html', None), ('image/webp', (b'x', ()))):
             cards._art.clear()
             response = mock.MagicMock()
             response.__aenter__.return_value = SimpleNamespace(status=200, content_type=kind, read=mock.AsyncMock(return_value=b'x'))
@@ -212,6 +222,47 @@ class CharacterArtTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_unknown_character(self):
         self.assertIsNone(await cards.character_art(99999))
+
+
+class FaceTest(unittest.IsolatedAsyncioTestCase):
+    # 데비&마를렌, 얼굴이 가장 큰 스킨, 왼쪽과 오른쪽 끝, 세로가 짧은 그림, 자리를 모르는 그림
+    ARTS = ((576, [[119, 275, 39], [269, 202, 35]]), (576, [[201, 207, 59]]), (500, [[120, 145, 40]]), (576, [[268, 230, 34]]),
+            (500, [[200, 110, 38]]), (576, ()), (500, ()))
+
+    def art(self, height, faces):
+        out = io.BytesIO()
+        Image.new('RGBA', (390, height), (200, 60, 60, 255)).save(out, 'WEBP')
+        return cards.Art(out.getvalue(), faces)
+
+    def test_whole_face_is_inside(self):
+        for height, faces in self.ARTS:
+            for x, y, width, room in ((585, 88, 200, 126), (104, 102, 184, 108)):
+                with self.subTest(faces=faces, x=x):
+                    image, left, top, brow, chin = cards._frame(self.art(height, faces), x, y, width, room, 26)
+                    scale = image.width / cards.SCALE / 390
+                    self.assertGreaterEqual(brow, y - room / 2 - 26)
+                    self.assertLessEqual(chin, y + room / 2 + 1)
+                    for fx, _, r in faces:
+                        self.assertGreaterEqual(left + (fx - r) * scale, x - width / 2 - 1)
+                        self.assertLessEqual(left + (fx + r) * scale, x + width / 2 + 1)
+
+    def test_circle_holds_every_face(self):
+        for _, faces in self.ARTS[:5]:
+            left, top, side = cards._round_box(faces)
+            for x, y, r in faces:
+                self.assertLessEqual(math.hypot(x - left - side / 2, y - top - side / 2) + r, side / 2)
+
+    async def test_old_faces_stay_when_labs_is_silent(self):
+        response = mock.MagicMock(status=200, json=mock.AsyncMock(return_value={'Aya': [[243, 122, 39]]}))
+        response.__aenter__.return_value = response
+        get = mock.Mock(side_effect=[response, aiohttp.ClientError()])
+        with mock.patch.multiple(cards, _faces={}, _faces_until=0.0), mock.patch.object(cards.logger, 'warning'), \
+             mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(return_value=SimpleNamespace(get=get))):
+            for _ in range(2):
+                self.assertEqual(await cards.labs_faces(), {'Aya': [[243, 122, 39]]})
+                self.assertEqual(await cards.labs_faces(), {'Aya': [[243, 122, 39]]})
+                cards._faces_until = 0.0
+        self.assertEqual(get.call_count, 2)
 
 
 if __name__ == '__main__':

@@ -42,6 +42,9 @@ ART_TIMEOUT = 1.5
 SKIN_TIMEOUT = 2.5
 ART_RETRY_SECONDS = 600
 _art: Dict[str, Tuple[float, Optional[bytes]]] = {}
+_faces: Dict[str, Sequence[Sequence[float]]] = {}
+_faces_until = 0.0
+_faces_lock = asyncio.Lock()
 # 한 사람이 1분에 Labs로 조회하는 닉네임 수. /랭크, /결산, 닉네임 등록 뒤 조회의 합계
 _labs_names = commands.CooldownMapping.from_cooldown(10, 60, lambda interaction: interaction.user.id)
 
@@ -58,15 +61,59 @@ async def render(draw: Callable[..., bytes], *args) -> Optional[bytes]:
         return None
 
 
-async def character_art(code: int, skin: Optional[int] = None) -> Optional[bytes]:
+class Art(NamedTuple):
+    """faces는 폭 390 기준 얼굴의 중심 x, y와 반지름. 데비&마를렌은 두 개, 자리를 모르면 비움"""
+    data: bytes
+    faces: Sequence[Sequence[float]] = ()
+
+
+async def character_art(code: int, skin: Optional[int] = None) -> Optional[Art]:
     """반신 그림. 스킨 그림이 없으면 기본 그림"""
-    key = CHARACTER_KEYS.get(code)
-    return (skin and await labs_image(f'skin-half/{skin}.v1')) or (await labs_image(f'half/{key}.v1') if key else None)
+    return (skin and await _half(f'skin-half/{skin}')) or await art_of(CHARACTER_KEYS.get(code))
 
 
-async def character_face(code: int, skin: Optional[int] = None) -> Optional[bytes]:
-    key = CHARACTER_KEYS.get(code)
-    return (skin and await labs_image(f'skin/{skin}.v2')) or (await labs_image(f'char/{key}.v2') if key else None)
+async def art_of(key: Optional[str]) -> Optional[Art]:
+    return await _half(f'half/{key}') if key else None
+
+
+async def character_face(code: int, skin: Optional[int] = None) -> Optional[Art]:
+    return (skin and await _face(f'skin-half/{skin}', f'skin/{skin}')) or await face_of(CHARACTER_KEYS.get(code))
+
+
+async def face_of(key: Optional[str]) -> Optional[Art]:
+    return await _face(f'half/{key}', f'char/{key}') if key else None
+
+
+async def _half(name: str) -> Optional[Art]:
+    data, faces = await asyncio.gather(labs_image(f'{name}.v1'), labs_faces())
+    return Art(data, faces.get(name.split('/')[1], ())) if data else None
+
+
+async def _face(half: str, face: str) -> Optional[Art]:
+    """얼굴 자리를 아는 반신 그림. 모르면 팬키트 얼굴 그림"""
+    if (await labs_faces()).get(half.split('/')[1]) and (art := await _half(half)):
+        return art
+    data = await labs_image(f'{face}.v2')
+    return Art(data) if data else None
+
+
+async def labs_faces() -> Dict[str, Sequence[Sequence[float]]]:
+    """반신 그림마다 얼굴 자리. 받지 못하면 전에 받은 값을 씀"""
+    global _faces, _faces_until
+    async with _faces_lock:
+        if time.monotonic() < _faces_until:
+            return _faces
+        _faces_until = time.monotonic() + ART_RETRY_SECONDS
+        try:
+            session = await api_client.get_session()
+            async with session.get(f"{config.labs_url}/img/er-face.json", timeout=aiohttp.ClientTimeout(total=ART_TIMEOUT)) as response:
+                if response.status == 200:
+                    _faces = {str(name): [[float(v) for v in face] for face in faces] for name, faces in (await response.json()).items()}
+                else:
+                    logger.warning(f"얼굴 자리 응답 {response.status}")
+        except (aiohttp.ClientError, asyncio.TimeoutError, AttributeError, TypeError, ValueError) as e:
+            logger.warning(f"얼굴 자리 받기 실패: {type(e).__name__}")
+        return _faces
 
 
 def labs_allowed(interaction) -> bool:
@@ -162,10 +209,15 @@ class Card:
         self.shape(colour, lambda d, at: d.ellipse((*at(x - radius, y - radius), *at(x + radius, y + radius)), fill=255),
                    (x - radius - 1, y - radius - 1, x + radius + 1, y + radius + 1))
 
-    def circle(self, x: float, y: float, radius: float, data: bytes) -> None:
-        """그림을 원 안에 맞춤"""
+    def circle(self, x: float, y: float, radius: float, art: Art) -> None:
+        """얼굴을 원 안에 맞춤"""
         size = px(x + radius) - px(x - radius)
-        face = Image.open(io.BytesIO(data)).convert('RGBA').resize((size, size), Image.Resampling.LANCZOS)
+        face = Image.open(io.BytesIO(art.data)).convert('RGBA')
+        if art.faces:
+            left, top, side = _round_box(art.faces)
+            unit = face.width / 390
+            face = face.crop((round(left * unit), round(top * unit), round((left + side) * unit), round((top + side) * unit)))
+        face = face.resize((size, size), Image.Resampling.LANCZOS)
         mask = Image.new('L', (size * 3, size * 3), 0)
         ImageDraw.Draw(mask).ellipse((0, 0, size * 3 - 1, size * 3 - 1), fill=255)
         mask = mask.resize((size, size), Image.Resampling.BOX)
@@ -177,33 +229,61 @@ class Card:
         return out.getvalue()
 
 
-def _paste_art(card: Card, data: bytes, height: float, clear: float = 0, width: float = 90) -> None:
-    """글자가 끝나는 clear까지는 비우고, 잘린 오른쪽 끝은 페이드"""
-    art = Image.open(io.BytesIO(data)).convert('RGBA')
-    art = art.resize((px(300), round(art.height * px(300) / art.width)), Image.Resampling.LANCZOS)
-    # 세로가 짧은 그림은 머리가 위쪽 끝에 닿아 있음
-    top = 34 if art.height > art.width * 1.4 else 6
-    art = art.crop((0, px(top), art.width, px(top + height)))
-    left = W - 280
-    clear = max(clear, left)
-    fade = Image.new('L', (art.width, 1))
-    fade.putdata([round(255 * max(0, min(1, (left + x / SCALE - clear) / width, (W - left - x / SCALE) / 45))) for x in range(art.width)])
-    card.image.paste(art, (px(left), 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
+def _round_box(faces: Sequence[Sequence[float]]) -> Tuple[float, float, float]:
+    """얼굴과 머리카락이 원에 들어오는 정사각형의 왼쪽, 위, 한 변. 두 명이면 두 얼굴을 감싸는 원"""
+    (ax, ay, ar), (bx, by, br) = faces[0], faces[-1]
+    gap = math.hypot(ax - bx, ay - by)
+    if not gap:
+        side = min(230, max(150, ar * 4.2))
+        return ax - side / 2, ay - ar * .3 - side / 2, side
+    radius = (gap + ar + br) / 2
+    near = (radius - ar) / gap
+    side = radius * 2.1
+    return ax + (bx - ax) * near - side / 2, ay + (by - ay) * near - side / 2, side
 
 
-def _paste_side(card: Card, data: bytes, width: float, height: float) -> None:
+def _frame(art: Art, x: float, y: float, width: float, height: float, low: float = 0) -> Tuple[Image.Image, float, float, float, float]:
+    """얼굴 중심이 x, y에 오는 크기의 그림과 왼쪽, 위쪽, 얼굴 위쪽 끝, 턱. 얼굴은 width x height 안에 들어오고 그림 위쪽 끝은 low보다 내려오지 않음"""
+    image = Image.open(io.BytesIO(art.data)).convert('RGBA')
+    unit = image.width / 390
+    # 자리를 모르는 새 그림은 얼굴이 있을 만한 범위를 넓게 잡음
+    faces = art.faces or ((205, 222 if image.height > image.width * 1.4 else 135, 62),)
+    left, right = min(f[0] - f[2] for f in faces), max(f[0] + f[2] for f in faces)
+    top, chin = min(f[1] - f[2] for f in faces), max(f[1] + f[2] for f in faces)
+    scale = min(.8, 32 / max(f[2] for f in faces), width / (right - left), height / (chin - top))
+    image = image.resize((px(390 * scale), px(image.height / unit * scale)), Image.Resampling.LANCZOS)
+    start = min(low, y - (top + chin) / 2 * scale)
+    return image, x - (left + right) / 2 * scale, start, start + top * scale, start + chin * scale
+
+
+def _paste_art(card: Card, art: Art, height: float) -> None:
+    """오른쪽 위 반신 그림. 글자가 있는 왼쪽과 그림이 끝나는 자리는 페이드"""
+    left, width = W - 280, 280
+    image, x, y, _, _ = _frame(art, W - 135, height * .52, 200, height * .74)
+    end = min(W, x + image.width / SCALE)
+    image = image.crop((px(left - x), px(-y), px(left - x) + px(width), px(-y) + px(height)))
+    fade = Image.new('L', (image.width, 1))
+    fade.putdata([round(255 * max(0, min(1, i / SCALE / 90, (left + i / SCALE - x) / 30, (end - left - i / SCALE) / 45))) for i in range(image.width)])
+    card.image.paste(image, (px(left), 0), ImageChops.multiply(image.getchannel('A'), fade.resize(image.size)))
+
+
+def _paste_side(card: Card, art: Art, width: float, height: float) -> None:
     """왼쪽 열을 카드 맨 위부터 채우는 반신 그림. 제목이 놓이는 위쪽과 글자가 놓이는 아래쪽은 흐려짐"""
-    art = Image.open(io.BytesIO(data)).convert('RGBA')
-    # 높이가 낮을 때 얼굴이 흐려지는 구간에 걸리지 않는 크기
-    full = min(300, max(width, height * 1.35 - 54))
-    # 세로가 짧은 그림은 머리가 위쪽 끝에 닿아 있어 긴 그림의 머리 높이까지 내림
-    left, drop = (full - width) / 2, 0 if art.height > art.width * 1.4 else px(24 * full / 300)
-    art = art.resize((px(full), round(art.height * px(full) / art.width)), Image.Resampling.LANCZOS)
-    art = art.crop((px(left), -drop, px(left + width), px(height) - drop))
-    fade = Image.new('L', (1, art.height))
-    faint, low = 0 if drop else .15, px(min(110, height * .4))
-    fade.putdata([round(255 * min(1, faint + (1 - faint) * max(0, y - max(drop, px(20))) / px(60), (art.height - y) / low)) for y in range(art.height)])
-    card.image.paste(art, (0, 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
+    # 얼굴은 제목 아래와 순위 글자 위 사이
+    head, foot = 44, height - 34
+    image, x, y, brow, chin = _frame(art, width / 2, (head + foot) / 2, width - 24, foot - head - 8, 26)
+    end = min(width, x + image.width / SCALE)
+    image = image.crop((px(-x), px(-y), px(-x) + px(width), px(-y) + px(height)))
+    # 그림 위쪽 끝이 카드 안에 있으면 끝선이 보이지 않게 완전히 흐려짐
+    start, faint = max(20, y), 0 if y > 0 else .15
+    clear, low, end_y = max(start + 20, min(start + 60, brow)), max(height - 110, chin + 2), height - 12
+    fade = Image.new('L', (1, image.height))
+    fade.putdata([round(255 * max(0, min(1, faint + (1 - faint) * (i / SCALE - start) / (clear - start) if i / SCALE > start else faint,
+                                         (end_y - i / SCALE) / (end_y - low)))) for i in range(image.height)])
+    side = Image.new('L', (image.width, 1))
+    side.putdata([round(255 * max(0, min(1, 1 if x <= 0 else (i / SCALE - x) / 30, 1 if end == width else (end - i / SCALE) / 30))) for i in range(image.width)])
+    mask = ImageChops.multiply(fade.resize(image.size), side.resize(image.size))
+    card.image.paste(image, (0, 0), ImageChops.multiply(image.getchannel('A'), mask))
 
 
 def _paste_tier(card: Card, icon: str, x: float, y: float, size: float) -> None:
@@ -211,7 +291,7 @@ def _paste_tier(card: Card, icon: str, x: float, y: float, size: float) -> None:
     card.image.paste(badge, (px(x), px(y)), badge)
 
 
-def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[bytes]]], base, dim, weight: str = 'Medium') -> None:
+def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[Art]]], base, dim, weight: str = 'Medium') -> None:
     """한 줄에 세 명까지. people은 이름, 수치, 얼굴 그림"""
     cell = (W - PAD * 2) / 3
     for i, (name, line, face) in enumerate(people):
@@ -224,8 +304,8 @@ def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[byte
 
 
 def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: str, ratio: Optional[float],
-              stats: Sequence[Tuple[str, str]], art: Optional[bytes], start: int = 0, games: Sequence[Tuple[int, int]] = (),
-              most: Sequence[Tuple[str, str, str, Optional[bytes]]] = ()) -> bytes:
+              stats: Sequence[Tuple[str, str]], art: Optional[Art], start: int = 0, games: Sequence[Tuple[int, int]] = (),
+              most: Sequence[Tuple[str, str, str, Optional[Art]]] = ()) -> bytes:
     """티어와 RP, 시즌 수치, 최근 게임, 많이 한 실험체. games는 오래된 순이고 항목은 게임 뒤 RP와 순위. most는 이름, 게임 수, 승률, 얼굴 그림"""
     base = rgb(TIER_COLOURS.get(icon, TIER_COLOURS['0']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .45)
@@ -298,7 +378,7 @@ class Standing(NamedTuple):
     change: str = ''
     member: str = ''
     place: str = ''
-    face: Optional[bytes] = None
+    face: Optional[Art] = None
 
 
 UP, DOWN = (94, 200, 130), (236, 104, 112)
@@ -330,7 +410,7 @@ def _change(card: Card, x: float, y: float, change: str, dim) -> None:
     card.text(x + 14, y, change[1:], LABEL, UP if up else DOWN)
 
 
-def ranking_card(title: str, notes: Sequence[str], rows: Sequence[Standing], lead: int, art: Optional[bytes], mark: bool = False,
+def ranking_card(title: str, notes: Sequence[str], rows: Sequence[Standing], lead: int, art: Optional[Art], mark: bool = False,
                  tiers: bool = False) -> bytes:
     """왼쪽은 lead번째 유저의 실험체와 RP, 오른쪽은 순위표. mark는 lead 줄 강조, tiers는 순위 변동 대신 티어와 둘째 줄"""
     slate, base = (128, 142, 178), rgb(visual.COLOURS['ranking'])
@@ -426,7 +506,7 @@ def info_card(name: str, sub: str, picture: Optional[bytes], facts: Sequence[Tup
     card = Card(height, low)
     card.rect(0, 0, W, head, bg)
     if picture:
-        card.circle(PAD + 28, head / 2, 28, picture)
+        card.circle(PAD + 28, head / 2, 28, Art(picture))
     else:
         card.dot(PAD + 28, head / 2, 28, mix(BLACK, base, .75))
         card.text(PAD + 28, head / 2 + 10, name[:1], 28, weight='Bold', align='m')
@@ -486,7 +566,7 @@ def _days(card: Card, usage: Usage, left: float, right: float, top: float, botto
     card.text(right, bottom + 22, '오늘', LABEL, dim, align='r')
 
 
-def result_card(nickname: str, place: int, gain: int, played: str, tier: str, mmr: str, icon: str, art: Optional[bytes]) -> bytes:
+def result_card(nickname: str, place: int, gain: int, played: str, tier: str, mmr: str, icon: str, art: Optional[Art]) -> bytes:
     """랭크 게임 한 번의 결과. 순위와 RP 증감에 따라 색을 바꾸지 않음"""
     base = rgb(TIER_COLOURS.get(icon, TIER_COLOURS['0']))
     bg, height = mix(BLACK, base, .20), 176
@@ -531,7 +611,7 @@ def _hero(card: Card, y: float, parts: Sequence[Tuple[str, str]]) -> float:
 
 
 def character_card(title: str, line: str, grade: str, stats: Sequence[Tuple[str, str]], loadout: Sequence[Tuple[str, str]],
-                   art: Optional[bytes], season: str = '', mates: Sequence[Tuple[str, str, Optional[bytes]]] = ()) -> bytes:
+                   art: Optional[Art], season: str = '', mates: Sequence[Tuple[str, str, Optional[Art]]] = ()) -> bytes:
     """티어와 수치, 잘 맞는 실험체. loadout은 가장 많이 쓰는 특성과 전술 스킬. mates는 이름, 함께한 게임의 평균 순위 문구, 얼굴 그림"""
     base = rgb(GRADE_COLOURS.get(grade, GRADE_COLOURS['D']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .25)

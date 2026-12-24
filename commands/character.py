@@ -54,8 +54,8 @@ class CharacterView(CooldownLayoutView):
     async def build(self) -> 'CharacterView':
         combo = self.combo
         mates, season = labs_tier.mates(combo)
-        art, *faces = await asyncio.gather(cards.labs_image(f'half/{combo.key}.v1'),
-                                           *(cards.labs_image(f'char/{m.key}.v2') for m in mates))
+        art, *faces = await asyncio.gather(cards.art_of(combo.key),
+                                           *(cards.face_of(m.key) for m in mates))
         image = await cards.render(cards.character_card, combo.title, head_line(combo), combo.grade, stat_items(combo), combo.loadout, art,
                                    season, [(m.title, place_text(m), face) for m, face in zip(mates, faces)])
         # 그리는 동안 다른 무기를 눌렀으면 나중에 누른 쪽만 반영
