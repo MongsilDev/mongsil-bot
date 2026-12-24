@@ -196,12 +196,13 @@ def _paste_side(card: Card, data: bytes, width: float, height: float) -> None:
     art = Image.open(io.BytesIO(data)).convert('RGBA')
     # 높이가 낮을 때 얼굴이 흐려지는 구간에 걸리지 않는 크기
     full = min(300, max(width, height * 1.35 - 54))
-    left = (full - width) / 2
+    # 세로가 짧은 그림은 머리가 위쪽 끝에 닿아 있어 긴 그림의 머리 높이까지 내림
+    left, drop = (full - width) / 2, 0 if art.height > art.width * 1.4 else px(24 * full / 300)
     art = art.resize((px(full), round(art.height * px(full) / art.width)), Image.Resampling.LANCZOS)
-    art = art.crop((px(left), 0, px(left + width), px(height)))
+    art = art.crop((px(left), -drop, px(left + width), px(height) - drop))
     fade = Image.new('L', (1, art.height))
-    low = px(min(110, height * .4))
-    fade.putdata([round(255 * min(1, .15 + .85 * max(0, y - px(20)) / px(60), (art.height - y) / low)) for y in range(art.height)])
+    faint, low = 0 if drop else .15, px(min(110, height * .4))
+    fade.putdata([round(255 * min(1, faint + (1 - faint) * max(0, y - max(drop, px(20))) / px(60), (art.height - y) / low)) for y in range(art.height)])
     card.image.paste(art, (0, 0), ImageChops.multiply(art.getchannel('A'), fade.resize(art.size)))
 
 
