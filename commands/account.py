@@ -54,7 +54,7 @@ async def account_summary(client: ERClient, user_id: int, uid: str, nickname: st
     lines = [f"{tier} **{mmr:,}** RP" + (f" | {place}" if place else "")]
     detail = [season_name, f"{games:,}게임"]
     if games:
-        detail += [f"승률 {wins / games * 100:.0f}%", f"평균 순위 {float(stats.get('averageRank', 0.0)):.1f}위"]
+        detail += [f"승률 {visual.fixed(wins / games * 100)}%", f"평균 순위 {visual.fixed(float(stats.get('averageRank', 0.0)), 1)}위"]
     lines.append("-# " + " | ".join(detail))
     most = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
     if most:

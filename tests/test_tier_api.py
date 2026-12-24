@@ -14,9 +14,9 @@ from web import server
 
 GAMES = {'userGames': [
     {'matchingMode': 2, 'seasonId': 41, 'mmrAfter': 0},
-    {'matchingMode': 3, 'seasonId': 41, 'mmrAfter': 6842, 'mmrGain': 38, 'gameRank': 2, 'startDtm': '2026-11-09T01:00:00.000+0900'},
+    {'matchingMode': 3, 'seasonId': 41, 'mmrBefore': 6804, 'mmrAfter': 6842, 'mmrGain': 19, 'gameRank': 2, 'startDtm': '2026-11-09T01:00:00.000+0900'},
     {'matchingMode': 3, 'seasonId': 40, 'mmrAfter': 6500, 'mmrGain': 10, 'gameRank': 1},
-    {'matchingMode': 3, 'seasonId': 41, 'mmrAfter': 6804, 'mmrGain': -12, 'gameRank': 7},
+    {'matchingMode': 3, 'seasonId': 41, 'mmrBefore': 6816, 'mmrAfter': 6804, 'mmrGain': -12, 'gameRank': 7},
 ]}
 
 

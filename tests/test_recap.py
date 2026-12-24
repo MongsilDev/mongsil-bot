@@ -63,6 +63,13 @@ class RecapTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.card.call_args.args[7][-1][0], '평균 순위')
         self.art.assert_awaited_once_with(6, None)
 
+    async def test_mostly_other_server(self):
+        start = NOW - timedelta(days=30)
+        await self.build(labs(start) | {'n': 350}, start)
+        args = self.card.call_args.args
+        self.assertEqual(args[7][-1][0], '평균 순위')
+        self.assertEqual([m[:3] for m in args[11]], [('나딘', '350게임', '승률 11%'), ('현우', '52게임', '승률 21%')])
+
     async def test_text_when_drawing_fails(self):
         pending = self.build(labs(NOW - timedelta(days=30)))
         self.card.side_effect = OSError

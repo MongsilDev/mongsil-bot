@@ -342,7 +342,7 @@ def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: 
         gain = values[-1] - start
         x = PAD + card.text(PAD, recent + 30, f'최근 {len(games)}게임', LABEL, dim) + 18
         x += card.text(x, recent + 30, '평균 순위', LABEL, dim) + 7
-        card.text(x, recent + 30, f'{sum(p for _, p in games) / len(games):.1f}위', LABEL, weight='Bold')
+        card.text(x, recent + 30, f'{visual.fixed(sum(p for _, p in games) / len(games), 1)}위', LABEL, weight='Bold')
         x = W - PAD - card.text(W - PAD, recent + 30, f'{gain:+,} RP'.replace('-', '−') if gain else '0 RP', LABEL, weight='Bold', align='r') - 18
         for name, value in (('최고', high), ('최저', least)) if flow else ():
             x -= card.text(x, recent + 30, f'{value:,}', LABEL, align='r') + 6
@@ -476,7 +476,7 @@ def ranking_card(title: str, notes: Sequence[str], rows: Sequence[Standing], lea
         if tiers:
             x = face + 21 + card.text(face + 21, base_y + 11, _fit(r.member, LABEL, 220), LABEL, dim) + 10
             card.text(x, base_y + 11, r.place, LABEL, dim)
-        stats = (f'{r.games:,}', f'{r.wins / r.games * 100:.0f}%', f'{r.avg_rank:.1f}위') if r.games else ('-',) * 3
+        stats = (f'{r.games:,}', f'{visual.fixed(r.wins / r.games * 100)}%', f'{visual.fixed(r.avg_rank, 1)}위') if r.games else ('-',) * 3
         card.text(columns[0], line_y, f'{r.mmr:,}', LABEL, weight='Bold', align='r')
         for x, value in zip(columns[1:], stats):
             card.text(x, line_y, value, LABEL, mix(low, INK, .88), align='r')

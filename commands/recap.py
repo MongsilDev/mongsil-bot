@@ -29,6 +29,8 @@ from utils.tier_system import TierSystem
 logger = get_logger('시즌 결산')
 
 LABS_TIMEOUT = 6
+# 아시아1 게임이 이 비율보다 적은 계정은 공식 기록만 표시
+ASIA_SHARE = .9
 FAILED = "시즌 결산을 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
 
 
@@ -60,7 +62,7 @@ async def labs_recap(nickname: str) -> Optional[Dict[str, Any]]:
 def layout_text(head: str, nickname: str, tier: str, mmr: int, stats, most: List[Played]) -> str:
     lines = [f"### {discord.utils.escape_markdown(nickname)}", f"-# {head}", f"{tier} **{mmr:,}** RP",
              " | ".join(f"{name} **{value}**" for name, value in stats)]
-    return "\n".join(lines + [f"{p.name} {p.games:,}게임 승률 {p.win:.0f}%" for p in most])
+    return "\n".join(lines + [f"{p.name} {p.games:,}게임 승률 {visual.fixed(p.win)}%" for p in most])
 
 
 def combo(c: Dict[str, Any]) -> Played:
@@ -92,9 +94,12 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
     # Labs가 아직 지난 시즌을 집계하고 있으면 쓰지 않음
     if labs and (not start or labs['from'] / 1000 < start.timestamp()):
         labs, skins = None, {}
+    # Labs 기록은 아시아1 게임뿐이라 다른 서버 게임이 많으면 게임 수와 맞지 않음
+    if labs and labs['n'] < games * ASIA_SHARE:
+        labs = None
     head = f"{season_name} {'진행 중' if end and datetime.now(KST) < end else '결산'}"
     stats = [('게임', f'{games:,}'), ('1위', f"{int(record.get('totalWins', 0)):,}회"),
-             ('평균 순위', f"{float(record.get('averageRank', 0)):.1f}위")]
+             ('평균 순위', f"{visual.fixed(float(record.get('averageRank', 0)), 1)}위")]
     if labs and labs.get('high'):
         stats.append(('최고 RP', f"{max(labs['high'], mmr):,}"))
     if labs:
@@ -106,7 +111,7 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
     art, *faces = await asyncio.gather(cards.character_art(most[0].code, skins.get(most[0].code)) if most else asyncio.sleep(0),
                                        *(cards.character_face(p.code, skins.get(p.code)) for p in most))
     image = await cards.render(cards.rank_card, name, head, tier, icon, mmr, '', None, stats, art, 0, (),
-                               [(p.name, f'{p.games:,}게임', f'승률 {p.win:.0f}%', face) for p, face in zip(most, faces)])
+                               [(p.name, f'{p.games:,}게임', f'승률 {visual.fixed(p.win)}%', face) for p, face in zip(most, faces)])
     view = ui.LayoutView(timeout=None)
     view.nickname = name
     if image:

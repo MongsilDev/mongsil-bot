@@ -111,6 +111,13 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rank.flow([{'gameRank': 8, 'mmrBefore': 0, 'mmrAfter': 120}]), ([8], 0, 120))
         self.assertEqual(rank.flow([{'gameRank': 8, 'mmrAfter': 120}]), ([8], 120, 0))
 
+    def test_given_up_game_loses_entry_rp(self):
+        games = [{'gameRank': 7, 'mmrBefore': 6500, 'mmrAfter': 0, 'mmrLossEntryCost': -68}, {'gameRank': 2, 'mmrBefore': 6480, 'mmrAfter': 6500}]
+        self.assertEqual(rank.flow(games), ([2, 7], 6480, -48))
+
+    def test_half_rounds_up_like_labs(self):
+        self.assertEqual([visual.fixed(12.5), visual.fixed(4.25, 1), visual.fixed(4.04, 1), visual.fixed(0)], ['13', '4.3', '4.0', '0'])
+
     async def test_rank_text_card_when_drawing_fails(self):
         with mock.patch.object(cards, 'rank_card', broken):
             view = await self.rank()

@@ -17,6 +17,12 @@ RANKING_SERVER = 10
 SERVER_NAMES = {10: "아시아1", 12: "북미", 13: "유럽", 14: "남미", 17: "아시아2", 18: "아시아3"}
 
 
+def rp_after(game: Dict) -> int:
+    """게임이 끝난 뒤의 RP. 포기한 게임은 mmrAfter가 0으로 와서 참가 RP를 뺀 값으로 채움"""
+    after = int(game.get('mmrAfter') or 0)
+    return after or max(int(game.get('mmrBefore') or 0) + int(game.get('mmrLossEntryCost') or 0), 0)
+
+
 def rank_server(user_rank: Optional[Dict]) -> Optional[int]:
     """serverRank를 매긴 서버. 시즌이 끝난 뒤 serverCode는 지금 접속 서버로 바뀌어 보상 서버 코드를 먼저 씀"""
     if not user_rank:

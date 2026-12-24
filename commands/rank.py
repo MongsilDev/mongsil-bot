@@ -18,7 +18,7 @@ from utils import app_emojis, cards, visual
 from utils.errors import handle_errors, NoRankedStatsError, NotFoundError, APIError
 from utils.logging_config import get_logger
 from utils.character_names import get_character_name
-from utils.rank_helpers import RANKING_SERVER, fetch_user_rank, fetch_user_stats_solo, rank_server, server_place, tier_and_place
+from utils.rank_helpers import RANKING_SERVER, fetch_user_rank, fetch_user_stats_solo, rank_server, rp_after, server_place, tier_and_place
 from utils.tier_system import TierSystem
 
 logger = get_logger('랭크')
@@ -60,7 +60,7 @@ async def fetch_recent_ranked(client: ERClient, user_id: str, season_id: int) ->
             if not data:
                 break
             for game in data.get('userGames', []):
-                if game.get('matchingMode') == 3 and game.get('seasonId') == season_id and game.get('mmrAfter'):
+                if game.get('matchingMode') == 3 and game.get('seasonId') == season_id and game.get('mmrAfter') is not None:
                     games.append(game)
             if len(games) >= RECENT_GAMES or not data.get('next'):
                 break
@@ -74,15 +74,15 @@ def flow(recent: List[Dict[str, Any]]) -> Tuple[List[int], int, int]:
     """최신순 게임 목록에서 오래된 순 순위, 시작 RP, RP 합계"""
     first = recent[-1]
     # 시즌 첫 게임은 mmrBefore가 0
-    start_rp = int(first['mmrAfter'] if first.get('mmrBefore') is None else first['mmrBefore'])
-    return [int(g.get('gameRank', 0)) for g in reversed(recent)], start_rp, int(recent[0]['mmrAfter']) - start_rp
+    start_rp = int(rp_after(first) if first.get('mmrBefore') is None else first['mmrBefore'])
+    return [int(g.get('gameRank', 0)) for g in reversed(recent)], start_rp, rp_after(recent[0]) - start_rp
 
 
 def season_stats(stats: Dict[str, Any]) -> List[Tuple[str, str]]:
     games = int(stats.get('totalGames', 0))
     # 탑1은 솔로 승률과 같은 지표
-    return [('게임', f'{games:,}'), ('승률', f"{int(stats.get('totalWins', 0)) / games * 100 if games else 0:.0f}%"),
-            ('평균 순위', f"{float(stats.get('averageRank', 0)):.1f}위"), ('평균 킬', f"{float(stats.get('averageKills', 0)):.1f}"),
+    return [('게임', f'{games:,}'), ('승률', f"{visual.fixed(int(stats.get('totalWins', 0)) / games * 100 if games else 0)}%"),
+            ('평균 순위', f"{visual.fixed(float(stats.get('averageRank', 0)), 1)}위"), ('평균 킬', f"{float(stats.get('averageKills', 0)):.1f}"),
             ('평균 어시', f"{float(stats.get('averageAssistants', 0)):.1f}")]
 
 
@@ -116,8 +116,8 @@ async def create_rank_card(
     places, start_rp, _ = flow(recent) if recent else ([], 0, 0)
     image = await cards.render(
         cards.rank_card, actual_nickname, " | ".join(filter(None, [season_name, place])), tier, icon, mmr, line, ratio, season_stats(stats), art,
-        start_rp, [(int(g['mmrAfter']), p) for g, p in zip(reversed(recent or []), places)],
-        [(get_character_name(code), f'{games:,}게임', f'승률 {win:.0f}%', face) for (code, games, win), face in zip(most, faces)])
+        start_rp, [(rp_after(g), p) for g, p in zip(reversed(recent or []), places)],
+        [(get_character_name(code), f'{games:,}게임', f'승률 {visual.fixed(win)}%', face) for (code, games, win), face in zip(most, faces)])
     if not image:
         return None
 
@@ -162,17 +162,17 @@ def create_rank_layout(
         places, start_rp, gain = flow(recent)
         chart = visual.rp_chart(
             start_rp,
-            [(int(g['mmrAfter']), p) for g, p in zip(reversed(recent), places)],
+            [(rp_after(g), p) for g, p in zip(reversed(recent), places)],
             visual.TIER_COLOURS.get(icon, visual.TIER_COLOURS['0']),
         )
         container_items.append(ui.TextDisplay(
-            f"-# 최근 {len(recent)}게임 | 평균 {sum(places) / len(places):.1f}위 | RP {gain:+,}"
+            f"-# 최근 {len(recent)}게임 | 평균 {visual.fixed(sum(places) / len(places), 1)}위 | RP {gain:+,}"
         ))
         if chart:
             url = visual.attach(view, 'rank.png', chart)
             container_items.append(ui.MediaGallery(discord.MediaGalleryItem(url)))
 
-    most = [f"{app_emojis.character(code) or f'**{get_character_name(code)}**'} {games}게임 승률 {win_rate:.0f}%"
+    most = [f"{app_emojis.character(code) or f'**{get_character_name(code)}**'} {games}게임 승률 {visual.fixed(win_rate)}%"
             for code, games, win_rate in most_played(stats)]
     if most:
         container_items.append(ui.Separator())
@@ -326,10 +326,10 @@ async def tier_snapshot(client: ERClient, nickname: str) -> Optional[Dict[str, A
     last = None
     recent = []
     for g in (games or {}).get('userGames') or []:
-        if g.get('matchingMode') == 3 and g.get('seasonId') == season_id and g.get('mmrAfter'):
+        if g.get('matchingMode') == 3 and g.get('seasonId') == season_id and g.get('mmrAfter') is not None:
             if last is None:
                 at = datetime.fromisoformat(g['startDtm']).timestamp() if g.get('startDtm') else None
-                last = {'gain': int(g.get('mmrGain') or 0), 'at': at}
+                last = {'gain': rp_after(g) - int(g.get('mmrBefore') or 0), 'at': at}
             if g.get('gameRank'):
                 recent.append(int(g['gameRank']))
     return {

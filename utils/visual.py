@@ -4,6 +4,7 @@
 import io
 import math
 from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import discord
@@ -11,6 +12,12 @@ from discord import ui
 from PIL import Image, ImageDraw, ImageFont
 
 KST = timezone(timedelta(hours=9))
+
+
+def fixed(value: float, digits: int = 0) -> str:
+    """labs의 toFixed와 같은 반올림. f-string의 .0f는 12.5를 12로 적음"""
+    return str(Decimal(value).quantize(Decimal(1).scaleb(-digits), ROUND_HALF_UP))
+
 
 # 티어 아이콘 번호별 카드 색. 아이콘의 주조색을 어두운 배경에서 보이게 밝힘
 TIER_COLOURS = {

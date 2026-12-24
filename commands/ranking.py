@@ -61,7 +61,7 @@ def format_user_text(u: RankUser, highlight: bool = False) -> str:
     detail = []
     # games 0은 통계 조회 실패
     if u.games > 0:
-        detail += [f"{u.games}게임", f"승률 {u.wins / u.games * 100:.0f}%", f"평균 순위 {u.avg_rank:.1f}위"]
+        detail += [f"{u.games}게임", f"승률 {visual.fixed(u.wins / u.games * 100)}%", f"평균 순위 {visual.fixed(u.avg_rank, 1)}위"]
     if detail:
         line += "\n-# " + " | ".join(detail)
     if highlight:
