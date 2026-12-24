@@ -426,8 +426,8 @@ class DetailsModalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((guild_settings.get(GUILD, 'command_mode'), guild_settings.get(GUILD, 'result_mode')), ('all', 'off'))
 
     async def test_failed_save_logs_what_was_saved(self):
-        put = guild_settings.put
-        with mock.patch.object(guild_settings, 'put', side_effect=lambda g, k, v: k != 'invite_days' and put(g, k, v)):
+        put = guild_settings.put_all
+        with mock.patch.object(guild_settings, 'put_all', side_effect=lambda g, pairs: pairs[0][0] != 'invite_days' and put(g, pairs)):
             interaction = self.interaction()
             await self.modal(channels=[300], days='3').on_submit(interaction)
         interaction.response.send_message.assert_awaited_once()

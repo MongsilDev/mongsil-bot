@@ -81,6 +81,7 @@ for (const select of document.querySelectorAll('select[data-key]')) {
       await send(settingsUrl, { key: select.dataset.key, value: select.value });
       select.dataset.saved = select.value;
       showState(select, '저장됨');
+      select.closest('.setting').querySelector('.notice-channel')?.remove();
       if (select.dataset.key === 'alert_cut') {
         const hour = select.closest('.controls').querySelector('[data-key="cut_hour"]');
         hour.disabled = select.value === '0';
@@ -130,10 +131,11 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
   const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
   const mode = () => radios.find((r) => r.checked).value;
   const plain = (m) => m === 'all' || m === 'off';
+  const kept = Number(scope.dataset.kept);
   let saved = { mode: mode(), channels: chosen().join() };
 
   const refresh = () => {
-    const n = chosen().length;
+    const n = chosen().length + kept;
     count.textContent = n ? `선택한 채널 ${n}개` : '채널을 선택해주세요';
     save.disabled = busy || !n || (mode() === saved.mode && chosen().join() === saved.channels);
   };
@@ -149,8 +151,11 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
     showState(scope, '');
     const sent = { mode: mode(), channels: chosen() };
     try {
-      await send(settingsUrl, { key: scope.dataset.scope, value: sent });
-      saved = { mode: sent.mode, channels: sent.channels.join() };
+      const { picked } = await send(settingsUrl, { key: scope.dataset.scope, value: sent, shown: saved.channels.split(',').filter(Boolean) });
+      // 화면을 연 뒤 다른 곳에서 바뀐 채널을 반영. 저장하는 동안 바꾼 선택은 그대로 둠
+      const untouched = chosen().join() === sent.channels.join();
+      if (untouched) for (const b of boxes) b.checked = picked.includes(b.value);
+      saved = { mode: sent.mode, channels: (untouched ? chosen() : sent.channels).join() };
       showState(scope, '저장됨');
     } catch (e) {
       again = false;
@@ -171,7 +176,7 @@ for (const scope of document.querySelectorAll('[data-scope]')) {
       picker.hidden = plain(mode());
       refresh();
       // 봇 권한이 없는 채널이 남아 있으면 저장이 거부되므로 켤 때는 채널을 확인한 뒤 저장
-      if (plain(mode()) || (saved.mode !== 'off' && chosen().length)) commit();
+      if (plain(mode()) || (saved.mode !== 'off' && chosen().length + kept)) commit();
       else showState(scope, '');
     });
   }
@@ -243,8 +248,13 @@ for (const pick of document.querySelectorAll('[data-roles]')) {
       const want = chosen();
       showState(pick, '');
       try {
-        await send(settingsUrl, { key: 'join_roles', value: want });
+        const { picked } = await send(settingsUrl, { key: 'join_roles', value: want, shown: saved });
         saved = want;
+        if (chosen().join() === want.join()) {
+          for (const box of boxes) box.checked = picked.includes(box.value);
+          saved = chosen();
+          draw();
+        }
         showState(pick, '저장됨');
       } catch (e) {
         again = false;

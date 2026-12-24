@@ -137,7 +137,7 @@ class ZoomSwitchTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(patcher.stop)
 
     def broken_db(self):
-        return mock.patch.object(guild_settings, 'db', mock.Mock(execute=mock.Mock(side_effect=sqlite3.OperationalError('잠김'))))
+        return mock.patch.object(guild_settings, 'db', mock.Mock(execute=mock.Mock(side_effect=sqlite3.OperationalError('잠김')), in_transaction=False))
 
     def stored(self):
         return [tuple(r) for r in guild_settings.db.execute("SELECT guild_id, value FROM guild_settings WHERE key = 'zoom_on'")]
@@ -166,6 +166,29 @@ class ZoomSwitchTest(unittest.IsolatedAsyncioTestCase):
         server.schedule_webhook_removal.assert_called_once()
         self.assertEqual(await self.command(), "이모지 확대: 켬")
         settings.schedule_webhook_removal.assert_called_once()
+
+    async def test_button_does_what_it_says(self):
+        view = settings.SettingsView(1)
+        self.assertEqual(await self.web(False), 200)
+        self.assertEqual(await view.toggle_zoom(mock.Mock(guild=self.guild)), "이모지 확대: 끔")
+        self.assertFalse(guild_settings.get(1, 'zoom_on'))
+
+    async def test_values_saved_together_or_not_at_all(self):
+        real = guild_settings.db
+
+        def execute(sql, args=()):
+            if 'zoom_channels' in args:
+                raise sqlite3.OperationalError('잠김')
+            return real.execute(sql, args)
+        db = mock.Mock(execute=execute)
+        type(db).in_transaction = mock.PropertyMock(side_effect=lambda: real.in_transaction)
+        with mock.patch.object(guild_settings, 'db', db):
+            self.assertFalse(guild_settings.put_all(1, [('zoom_mode', 'only'), ('zoom_channels', [5])]))
+        self.assertEqual(guild_settings.get(1, 'zoom_mode'), 'all')
+        self.assertEqual(real.execute("SELECT COUNT(*) FROM guild_settings").fetchone()[0], 0)
+        self.assertFalse(real.in_transaction)
+        self.assertTrue(guild_settings.put_all(1, [('zoom_mode', 'only'), ('zoom_channels', [5])]))
+        self.assertTrue(guild_settings.zoom_allowed(1, 5))
 
     async def test_cannot_turn_on_without_permission(self):
         guild_settings.put(1, 'zoom_on', False)

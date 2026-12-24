@@ -95,17 +95,35 @@ def get(guild_id: int, key: str) -> Any:
 
 
 def put(guild_id: int, key: str, value: Any) -> bool:
+    return put_all(guild_id, [(key, value)])
+
+
+def put_all(guild_id: int, pairs: List[Tuple[str, Any]]) -> bool:
+    """함께 바뀌는 값. 하나라도 저장하지 못하면 모두 전 값으로 둠"""
     try:
+        db.execute("BEGIN")
+        for key, value in pairs:
+            if value == DEFAULTS[key]:
+                db.execute("DELETE FROM guild_settings WHERE guild_id = ? AND key = ?", (guild_id, key))
+            else:
+                db.execute("INSERT OR REPLACE INTO guild_settings VALUES (?, ?, ?)", (guild_id, key, json.dumps(value)))
+        db.execute("COMMIT")
+    except sqlite3.Error as e:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        logger.warning(f"서버 설정 저장 실패: {guild_id} {[k for k, _ in pairs]} {e}")
+        return False
+    for key, value in pairs:
         if value == DEFAULTS[key]:
-            db.execute("DELETE FROM guild_settings WHERE guild_id = ? AND key = ?", (guild_id, key))
             _cache.get(guild_id, {}).pop(key, None)
         else:
-            db.execute("INSERT OR REPLACE INTO guild_settings VALUES (?, ?, ?)", (guild_id, key, json.dumps(value)))
             _cache.setdefault(guild_id, {})[key] = value
-        return True
-    except sqlite3.Error as e:
-        logger.warning(f"서버 설정 저장 실패: {guild_id} {key} {e}")
-        return False
+    return True
+
+
+def merged(stored: List[int], shown: List[int], picked: List[int]) -> List[int]:
+    """화면을 연 뒤 다른 곳에서 바뀐 값을 되돌리지 않게, 처음 표시한 목록과 달라진 것만 저장된 목록에 반영"""
+    return [i for i in stored if i in picked or i not in shown] + [i for i in picked if i not in stored and i not in shown]
 
 
 def guilds_with(key: str) -> List[Tuple[int, Any]]:

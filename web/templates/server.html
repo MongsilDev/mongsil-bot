@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% from "_chart.html" import guild_icon, stat, trend, num %}
-{% macro scope(key, label, mode, chosen, modes, groups, note='') %}
-<fieldset class="scope" data-scope="{{ key }}">
+{% macro scope(key, label, mode, chosen, modes, groups, kept, note='') %}
+<fieldset class="scope" data-scope="{{ key }}" data-kept="{{ kept }}">
   <legend class="visually-hidden">{{ label }}</legend>
   <div class="seg">
     {% for value, text in modes %}
-    <label><input type="radio" name="{{ key }}" value="{{ value }}"{% if value == mode %} checked{% endif %}><span>{{ text }}</span></label>
+    <label><input type="radio" autocomplete="off" name="{{ key }}" value="{{ value }}"{% if value == mode %} checked{% endif %}><span>{{ text }}</span></label>
     {% endfor %}
   </div>
   <div class="picker"{% if mode in ('all', 'off') %} hidden{% endif %}>
@@ -17,7 +17,7 @@
         {% if g.name %}<p class="picker-cat">{{ g.name }}</p>{% endif %}
         {% for c in g.channels %}
         <label class="pick" data-name="{{ c.name|lower }}">
-          <input type="checkbox" value="{{ c.id }}"{% if c.id in chosen %} checked{% endif %}>
+          <input type="checkbox" autocomplete="off" value="{{ c.id }}"{% if c.id in chosen %} checked{% endif %}>
           <span class="ch ch-{{ c.kind }}" aria-hidden="true"></span><span class="pick-name">{{ c.name }}</span>
         </label>
         {% endfor %}
@@ -65,7 +65,7 @@
           <p>커스텀 이모지 하나만 보낸 메시지를 큰 이미지로 바꿈</p>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="{{ 'true' if zoom_enabled else 'false' }}" aria-labelledby="zoom-label" data-url="/servers/{{ guild.id }}/emoji-zoom"{% if not can_webhook and not zoom_enabled %} disabled{% endif %}></button>
-        {{ scope('zoom_scope', '이모지 확대를 쓸 채널', zoom_mode, zoom_channels, [('all', '모든 채널'), ('only', '선택한 채널만'), ('except', '선택한 채널 제외')], scope_channels) }}
+        {{ scope('zoom_scope', '이모지 확대를 쓸 채널', zoom_mode, zoom_channels, [('all', '모든 채널'), ('only', '선택한 채널만'), ('except', '선택한 채널 제외')], scope_channels, kept.zoom_scope) }}
         {% if not permissions|map(attribute=1)|min %}
         <ul class="perms" aria-label="없는 봇 권한">
           {% for name, ok, use, required in permissions if not ok %}
@@ -88,7 +88,7 @@
         <div class="setting-text">
           <h3 id="command_scope-label">명령어 채널</h3>
         </div>
-        {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')], scope_channels, '서버 관리 권한이 있는 멤버는 어느 채널에서나 사용 가능') }}
+        {{ scope('command_scope', '명령어를 쓸 채널', command_mode, command_channels, [('all', '모든 채널'), ('only', '선택한 채널만')], scope_channels, kept.command_scope, '서버 관리 권한이 있는 멤버는 어느 채널에서나 사용 가능') }}
         <p class="save-state" role="status"></p>
       </div>
 
@@ -97,7 +97,7 @@
           <h3 id="result_scope-label">경기 결과</h3>
           <p>/결과알림을 켠 멤버의 랭크 게임 결과를 올릴 채널</p>
         </div>
-        {{ scope('result_scope', '경기 결과를 올릴 채널', result_mode, result_channels, [('off', '끔'), ('only', '선택한 채널')], alert_channels) }}
+        {{ scope('result_scope', '경기 결과를 올릴 채널', result_mode, result_channels, [('off', '끔'), ('only', '선택한 채널')], alert_channels, kept.result_scope) }}
         <p class="save-state" role="status"></p>
       </div>
     </div>
@@ -118,7 +118,7 @@
               {% for r in roles %}
               {% set blocked = not r.picked and (r.locked or not can_roles) %}
               <label class="role-opt{% if blocked %} is-locked{% endif %}">
-                <input type="checkbox" value="{{ r.id }}"{% if r.picked %} checked{% endif %}{% if blocked %} disabled data-locked{% endif %}>
+                <input type="checkbox" autocomplete="off" value="{{ r.id }}"{% if r.picked %} checked{% endif %}{% if blocked %} disabled data-locked{% endif %}>
                 <i{% if r.color %} style="background:{{ r.color }}"{% endif %}></i><span>{{ r.name }}</span>
                 {% if r.locked %}<small>{{ r.locked }}</small>{% endif %}
               </label>
@@ -138,7 +138,7 @@
         <div class="setting-text">
           <h3 id="invite_days-label">오래된 초대 링크 정리</h3>
         </div>
-        <select class="select" data-key="invite_days" aria-labelledby="invite_days-label"{% if not can_invites and not invite_days %} disabled{% endif %}>
+        <select class="select" autocomplete="off" data-key="invite_days" aria-labelledby="invite_days-label"{% if not can_invites and not invite_days %} disabled{% endif %}>
           {% for d in invite_options %}
           <option value="{{ d }}"{% if d == invite_days %} selected{% endif %}>{{ '끔' if not d else d ~ '일 지난 링크' }}</option>
           {% endfor %}
@@ -160,7 +160,7 @@
           <h3 id="{{ a.key }}-label">{{ a.name }}</h3>
         </div>
         <div class="controls">
-          <select class="select" data-key="{{ a.key }}" aria-labelledby="{{ a.key }}-label">
+          <select class="select" autocomplete="off" data-key="{{ a.key }}" aria-labelledby="{{ a.key }}-label">
             <option value="0">끔</option>
             {% if a.missing %}<option value="{{ a.channel }}" selected disabled>알 수 없는 채널</option>{% endif %}
             {% for g in alert_channels %}
@@ -172,7 +172,7 @@
             {% endfor %}
           </select>
           {% if a.key == 'alert_cut' %}
-          <select class="select select-hour" data-key="cut_hour" aria-label="매일 이터컷 시각"{% if not a.channel %} disabled{% endif %}>
+          <select class="select select-hour" autocomplete="off" data-key="cut_hour" aria-label="매일 이터컷 시각"{% if not a.channel %} disabled{% endif %}>
             {% for h, label in hours %}
             <option value="{{ h }}"{% if h == cut_hour %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
@@ -181,11 +181,11 @@
         </div>
         {% if a.key == 'welcome_channel' %}
         <div class="text-setting" data-text="welcome_text"{% if not a.channel %} hidden{% endif %}>
-          <textarea rows="3" maxlength="{{ welcome_max }}" aria-labelledby="{{ a.key }}-label">{{ welcome_text }}</textarea>
+          <textarea rows="3" autocomplete="off" maxlength="{{ welcome_max }}" aria-labelledby="{{ a.key }}-label">{{ welcome_text }}</textarea>
           <button type="button" class="btn btn-small" disabled>저장</button>
         </div>
         {% endif %}
-        {% if a.problem %}<p class="notice">{{ a.problem|lines }}</p>{% endif %}
+        {% if a.problem %}<p class="notice notice-channel">{{ a.problem|lines }}</p>{% endif %}
         <p class="save-state" role="status"></p>
       </div>
       {% endfor %}

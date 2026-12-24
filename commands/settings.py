@@ -44,7 +44,8 @@ class SettingsView(CooldownLayoutView):
     def build_layout(self):
         self.clear_items()
         gid = self.guild_id
-        is_enabled = guild_settings.get(gid, 'zoom_on')
+        # 카드를 연 뒤 대시보드에서 바뀌었어도 버튼에 적힌 대로 저장
+        self.zoom_on = is_enabled = guild_settings.get(gid, 'zoom_on')
 
         container = ui.Container(ui.TextDisplay("### 서버 설정"), accent_colour=visual.colour('info'))
         zooms = usage_db.zoom_count(gid)
@@ -84,7 +85,7 @@ class SettingsView(CooldownLayoutView):
                             for key in guild_settings.MEMBER_KEYS)
         container.add_item(ui.Section(ui.TextDisplay(f"### 입장과 퇴장\n{members}"), accessory=ui.Button(
             style=discord.ButtonStyle.secondary, label="변경", custom_id="members")))
-        roles = guild_settings.get(gid, 'join_roles')
+        self.roles = roles = guild_settings.get(gid, 'join_roles')
         container.add_item(ui.TextDisplay("입장 역할"))
         container.add_item(ui.ActionRow(ui.RoleSelect(
             custom_id="join_roles", placeholder="없음", min_values=0, max_values=join_roles.MAX_ROLES,
@@ -139,7 +140,7 @@ class SettingsView(CooldownLayoutView):
         return False
 
     async def toggle_zoom(self, interaction: Interaction):
-        current_enabled = guild_settings.get(self.guild_id, 'zoom_on')
+        current_enabled = self.zoom_on
         if not current_enabled and not interaction.guild.me.guild_permissions.manage_webhooks:
             await self.refuse(interaction, "몽실봇에 웹후크 관리 권한이 없어 이모지 확대를 켤 수 없습니다.\n"
                                            "몽실봇 역할에 웹후크 관리 권한을 준 뒤 다시 시도해주세요.")
@@ -186,7 +187,8 @@ class SettingsView(CooldownLayoutView):
         return texts
 
     async def set_join_roles(self, interaction: Interaction):
-        ids, error = join_roles.review(interaction.guild, [int(v) for v in interaction.data.get('values', [])], interaction.user)
+        ids, error = join_roles.review(interaction.guild, guild_settings.merged(
+            guild_settings.get(self.guild_id, 'join_roles'), self.roles, [int(v) for v in interaction.data.get('values', [])]), interaction.user)
         if not error and ids == guild_settings.get(self.guild_id, 'join_roles'):
             await interaction.response.defer()
             return None
@@ -276,7 +278,7 @@ class DetailsModal(ui.Modal):
         ]
         changed = [(pairs, text) for pairs, text in changes if any(guild_settings.get(gid, k) != v for k, v in pairs)]
         for pairs, text in changed:
-            if not all(guild_settings.put(gid, k, v) for k, v in pairs):
+            if not guild_settings.put_all(gid, pairs):
                 await view.refuse(interaction, "설정을 저장하지 못했습니다.\n잠시 후 다시 시도해주세요.")
                 return
             guild_settings.log(gid, text, member.id, member.display_name, 'discord')

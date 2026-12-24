@@ -250,6 +250,15 @@ class SettingsCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([v.id for v in select.default_values], [12, 10])
         self.assertEqual((select.min_values, select.max_values), (0, join_roles.MAX_ROLES))
 
+    async def test_role_added_elsewhere_stays(self):
+        guild_settings.put(GUILD, 'join_roles', [10])
+        view = settings.SettingsView(GUILD, 100)
+        guild_settings.put(GUILD, 'join_roles', [10, 12])
+        interaction = mock.Mock(data={'values': ['14', '10']}, response=mock.AsyncMock())
+        with mock.patch.object(join_roles, 'review', side_effect=lambda g, ids, m: (ids, None)), mock.patch.object(join_roles, 'label', return_value=''):
+            await view.set_join_roles(interaction)
+        self.assertEqual(guild_settings.get(GUILD, 'join_roles'), [10, 12, 14])
+
 
 if __name__ == '__main__':
     unittest.main()

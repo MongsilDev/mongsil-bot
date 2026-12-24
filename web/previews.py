@@ -21,7 +21,7 @@ updated_at = 0.0
 
 
 async def _build(client) -> bool:
-    """시즌을 조회하지 못하면 그리지 않고 False"""
+    """시즌을 조회하지 못하면 그리지 않고, 첫 화면 숫자를 하나도 새로 받지 못해도 False"""
     from commands.character import CharacterView
     from commands.concurrent import concurrent_data, create_concurrent_layout, get_current_player_count
     from commands.info import create_bot_info_layout
@@ -44,11 +44,14 @@ async def _build(client) -> bool:
         def _prefetch(self, page):
             pass
 
+    made = set()
+
     async def attempt(name, make):
         try:
             result = await make()
             if result:
                 previews[name] = result
+                made.add(name)
         except Exception as e:
             logger.warning(f"{name} 미리보기 실패: {type(e).__name__} {e}")
 
@@ -99,6 +102,7 @@ async def _build(client) -> bool:
     async def concurrent():
         count = await get_current_player_count()
         if count is None:
+            live.pop('players', None)
             return None
         live['players'] = count
         # 24시간 추이 스파크라인용, 30분 간격으로 줄임
@@ -144,7 +148,7 @@ async def _build(client) -> bool:
         ('고양이', animal('https://api.thecatapi.com/v1/images/search', '고양이')),
     ]:
         await attempt(name, make)
-    return True
+    return bool(made & {'랭킹', '이터컷', '동접'})
 
 
 async def refresh_loop(client) -> None:
@@ -162,7 +166,7 @@ async def refresh_loop(client) -> None:
                     del images[key]
                 logger.info(f"미리보기 갱신 {len(previews)}개, {time.monotonic() - started:.1f}초")
             else:
-                logger.warning("미리보기 갱신 실패: 시즌 조회 실패")
+                logger.warning("미리보기 갱신 실패: 게임 정보 조회 실패")
         except Exception:
             logger.error("미리보기 갱신 실패", exc_info=True)
         await asyncio.sleep(REFRESH_SECONDS if built else RETRY_SECONDS)

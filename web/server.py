@@ -498,7 +498,7 @@ async def rail(request: web.Request) -> list[dict] | None:
         guild = client.get_guild(gid)
         if can_manage(g) and guild:
             items.append({'id': gid, 'name': g['name'], 'icon': guild_icon(gid, g.get('icon')), 'members': guild.member_count or 0})
-    items.sort(key=lambda g: -g['members'])
+    items.sort(key=lambda g: (-g['members'], g['name'].lower()))
     return items
 
 
@@ -570,9 +570,14 @@ async def callback(request: web.Request):
     finally:
         _callbacks -= 1
 
-    async with http.get(f"{API}/users/@me", headers={'Authorization': f"Bearer {token['access_token']}"}) as r:
-        r.raise_for_status()
-        user = await r.json()
+    try:
+        async with http.get(f"{API}/users/@me", headers={'Authorization': f"Bearer {token['access_token']}"}) as r:
+            r.raise_for_status()
+            user = await r.json()
+    except REQUEST_ERRORS as e:
+        # code는 이미 써서 새로고침으로는 로그인되지 않음
+        logger.warning(f"로그인 유저 조회 실패: {type(e).__name__} {getattr(e, 'status', '')}")
+        return error_page(request, 503, "로그인하지 못했습니다", "잠시 후 처음 화면에서 다시 로그인해주세요.")
 
     if not re.fullmatch(r'/(servers(/\d+)?|admin)?', nxt):
         nxt = '/servers'
@@ -727,6 +732,9 @@ async def managed_guild(request: web.Request) -> discord.Guild:
     guild = client.get_guild(gid)
     if guild is None:
         raise web.HTTPNotFound()
+    # 디스코드 장애로 닫힌 서버는 역할과 소유자가 비어 있어 권한을 판정할 수 없음
+    if guild.unavailable and guild.me is None:
+        raise TimeoutError(f"닫힌 서버 {gid}")
     return guild
 
 
@@ -746,7 +754,8 @@ async def fetch_counts(guild: discord.Guild) -> dict:
             found += len(await guild.query_members(user_ids=ids[i:i + 100], limit=100, cache=False))
         return found
 
-    extra = {}
+    # 조회에 실패한 항목은 전 값을 두고 1분 뒤 다시 받음
+    extra = dict(guild_info_cache.get(guild.id, (0, {}))[1])
     results = await asyncio.gather(asyncio.wait_for(online(), 3), asyncio.wait_for(owner(), 3),
                                    asyncio.wait_for(registered(), 3), return_exceptions=True)
     for key, result in zip(('online', 'owner', 'registered'), results):
@@ -754,7 +763,8 @@ async def fetch_counts(guild: discord.Guild) -> dict:
             logger.warning(f"서버 {key} 조회 실패: {guild.id} {type(result).__name__} {result}")
         else:
             extra[key] = result
-    guild_info_cache[guild.id] = (time.time(), extra)
+    failed = any(isinstance(r, Exception) for r in results)
+    guild_info_cache[guild.id] = (time.time() - (GUILD_INFO_TTL - 60 if failed else 0), extra)
     return extra
 
 
@@ -926,6 +936,7 @@ async def server_detail(request: web.Request):
         by_command=tally(r['command'] for r in usage['rows']),
         scope_channels=channel_groups(guild, SCOPE_TYPES, viewer),
         alert_channels=channel_groups(guild, discord.TextChannel, viewer),
+        kept={key: len(kept_channels(guild, key, viewer)) for key in SCOPES},
         zoom_mode=guild_settings.get(guild.id, 'zoom_mode'),
         zoom_channels=set(guild_settings.get(guild.id, 'zoom_channels')),
         zoom_blocked=zoom_blocked(guild, viewer),
@@ -958,7 +969,9 @@ async def toggle_zoom(request: web.Request):
     if not isinstance(body, dict):
         raise web.HTTPBadRequest()
     await verify_manager(request, guild)
-    enable = bool(body.get('enabled'))
+    enable = body.get('enabled')
+    if not isinstance(enable, bool):
+        raise web.HTTPBadRequest()
 
     if enable and not guild.me.guild_permissions.manage_webhooks:
         return web.json_response(
@@ -972,7 +985,23 @@ async def toggle_zoom(request: web.Request):
         schedule_webhook_removal(guild)
     logger.info(f"대시보드 설정 변경: {guild.id} 이모지 확대 {'켬' if enable else '끔'}")
     entry = record_change(request, guild, f"이모지 확대: {'켬' if enable else '끔'}")
-    return web.json_response({'enabled': enable, 'entry': entry})
+    return web.json_response({'enabled': enable, 'entry': entry}, headers=FRESH)
+
+
+def scope_types(key: str):
+    return discord.TextChannel if key == 'result_scope' else SCOPE_TYPES
+
+
+# 저장 전에 미리 받아 둔 화면 폐기용
+FRESH = {'Clear-Site-Data': '"prefetchCache", "prerenderCache"'}
+
+
+def kept_channels(guild: discord.Guild, key: str, viewer: discord.Member | None) -> list[int]:
+    """저장돼 있지만 몽실봇이나 viewer가 볼 수 없어 화면에 없는 채널"""
+    _, list_key, _ = SCOPES[key]
+    shown = {c['id'] for g in channel_groups(guild, scope_types(key), viewer) for c in g['channels']}
+    return [i for i in guild_settings.get(guild.id, list_key)
+            if i not in shown and isinstance(guild.get_channel(i), scope_types(key))]
 
 
 def record_change(request: web.Request, guild: discord.Guild, text: str) -> dict:
@@ -999,21 +1028,32 @@ async def save_setting(request: web.Request):
     def as_int(v) -> int | None:
         try:
             return int(v)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
 
+    if not isinstance(key, str):
+        raise web.HTTPBadRequest()
+    shown = body.get('shown')
+    if shown is not None and not isinstance(shown, list):
+        raise web.HTTPBadRequest()
+
+    def merged(stored: list[int], picked: list[int]) -> list[int]:
+        return guild_settings.merged(stored, stored if shown is None else [as_int(v) for v in shown], picked)
+
+    saved = {}
     changes: list[tuple[str, object]] = []
     if key in SCOPES:
         if not isinstance(value, dict) or not isinstance(value.get('channels', []), list):
             raise web.HTTPBadRequest()
         mode_key, list_key, modes = SCOPES[key]
         mode = value.get('mode')
-        types = discord.TextChannel if key == 'result_scope' else SCOPE_TYPES
-        valid = {c['id'] for g in channel_groups(guild, types, member) for c in g['channels']}
-        # 요청자가 볼 수 없어 화면에 없던 채널은 저장된 값을 그대로 둠
-        hidden = {c['id'] for g in channel_groups(guild, types) for c in g['channels']} - valid
-        kept = hidden & set(guild_settings.get(guild.id, list_key))
-        ids = sorted({i for i in map(as_int, value.get('channels') or []) if i in valid} | kept)
+        valid = {c['id'] for g in channel_groups(guild, scope_types(key), member) for c in g['channels']}
+        # 화면에 없던 채널은 저장된 값을 그대로 둠
+        kept = set(kept_channels(guild, key, member))
+        picked = merged([i for i in guild_settings.get(guild.id, list_key) if i in valid],
+                        [i for i in map(as_int, value.get('channels') or []) if i in valid])
+        ids = sorted({*picked, *kept})
+        saved['picked'] = [str(i) for i in picked]
         if mode not in modes:
             raise web.HTTPBadRequest()
         if mode not in ('all', 'off') and not ids:
@@ -1037,10 +1077,11 @@ async def save_setting(request: web.Request):
     elif key == 'join_roles':
         if not isinstance(value, list) or None in (ids := [as_int(v) for v in value]):
             raise web.HTTPBadRequest()
-        ids, error = join_roles.review(guild, ids, member)
+        ids, error = join_roles.review(guild, merged([i for i in guild_settings.get(guild.id, key) if guild.get_role(i)], ids), member)
         if error:
             return refuse(error)
         changes = [(key, ids)]
+        saved['picked'] = [str(i) for i in ids]
         text = join_roles.label(guild, ids)
     elif key in guild_settings.CHANNEL_NAMES:
         cid = as_int(value)
@@ -1077,15 +1118,15 @@ async def save_setting(request: web.Request):
         raise web.HTTPBadRequest()
 
     if all(guild_settings.get(guild.id, k) == v for k, v in changes):
-        return web.json_response({'ok': True})
-    if not all(guild_settings.put(guild.id, k, v) for k, v in changes):
+        return web.json_response({'ok': True, **saved}, headers=FRESH)
+    if not guild_settings.put_all(guild.id, changes):
         return refuse("저장하지 못했습니다. 잠시 후 다시 시도해주세요.", 500)
     logger.info(f"대시보드 설정 변경: {guild.id} {text}")
     if key == 'result_scope':
         result_feeds.prune(guild.id)
     if key in guild_settings.MEMBER_KEYS and (cog := client.get_cog('Members')):
         cog.refresh(guild)
-    return web.json_response({'ok': True, 'entry': record_change(request, guild, text)})
+    return web.json_response({'ok': True, **saved, 'entry': record_change(request, guild, text)}, headers=FRESH)
 
 
 async def admin(request: web.Request):
