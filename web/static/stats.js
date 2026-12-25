@@ -33,6 +33,20 @@ function changed(a, b) {
   const y = new URLSearchParams(b);
   return [...new Set([...x.keys(), ...y.keys()])].filter((k) => x.get(k) !== y.get(k));
 }
+const QUERY = /(^|\.)(dcinside\.com|naver\.com|fmkorea\.com|ppomppu\.co\.kr|youtube\.com)$/;
+const KEYS = ["id", "no", "clubid", "articleid", "blogId", "logNo", "document_srl", "v"];
+/** 서버에 보낼 앞 주소. 쿼리는 글 번호가 거기에 있는 사이트에서 게시판 이름과 번호만 남김 */
+function trimRef(raw) {
+  let u;
+  try {
+    u = new URL(raw);
+  }
+  catch {
+    return "";
+  }
+  const q = QUERY.test(u.hostname) ? KEYS.filter((k) => /^[\w-]{1,40}$/.test(u.searchParams.get(k) ?? "")).map((k) => `${k}=${u.searchParams.get(k)}`) : [];
+  return (u.hostname + u.pathname).slice(0, 300) + (q.length ? `?${q.join("&")}` : "");
+}
 const early = [];
 let act = null;
 /** 이름을 붙인 조작 한 번을 셈. 이름은 Labs의 allow.ts ACTS에 있어야 기록됨 */
@@ -204,17 +218,14 @@ function start(pages, outs = []) {
   });
   addEventListener("pagehide", leave);
   addEventListener("pageshow", (e) => e.persisted && begin(false));
-  let host = "";
-  try {
-    host = document.referrer ? new URL(document.referrer).hostname : "";
-  }
-  catch { }
+  const ref = trimRef(document.referrer);
+  const host = ref.split("/")[0];
   const nav = performance.getEntriesByType("navigation")[0];
   const q = new URLSearchParams(location.search);
   const src = q.get("utm_source");
   // 로그인해야 열리는 화면에 디스코드에서 온 것은 로그인에서 돌아온 것이라 새 방문이 아님
   const inside = host === location.hostname || (host === "discord.com" && /^\/(servers|admin)/.test(location.pathname)) || (nav?.type ?? "navigate") !== "navigate";
-  begin(!inside, host.slice(0, 80), src ? `${src}/${q.get("utm_campaign") ?? ""}`.slice(0, 60) : "");
+  begin(!inside, ref, src ? `${src}/${q.get("utm_campaign") ?? ""}`.slice(0, 60) : "");
   if (view.live) {
     let first = true;
     setInterval(() => {
