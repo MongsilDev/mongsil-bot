@@ -291,9 +291,9 @@ class Concurrent(commands.Cog):
                 [(datetime.fromtimestamp(ms / 1000, timezone.utc), int(c)) for ms, c in raw if c])
             if added:
                 concurrent_data.save_to_file()
-                logger.info(f"동접 과거 기록 {added}개 채움")
+                logger.info(f"지난 동접 기록 {added}개 추가")
         except Exception as e:
-            logger.warning(f"동접 과거 기록 채우기 실패: {type(e).__name__}: {e}")
+            logger.warning(f"지난 동접 기록 불러오기 실패: {type(e).__name__}: {e}")
 
 async def setup(client):
     """명령어를 등록합니다."""

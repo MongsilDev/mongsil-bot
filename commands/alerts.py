@@ -221,7 +221,7 @@ class Alerts(commands.Cog):
         now = time.time()
         # 1분마다 불리므로 50분에 한 번만 남음
         if not data and 3000 <= now % 3600 < 3060:
-            logger.error(f"매일 이터컷: 시즌 {season_id} 컷 정보가 50분째 없어 이번 시각에 보내지 못함")
+            logger.error(f"매일 이터컷: 시즌 {season_id} 컷 정보가 50분째 없어 이번 알림을 보내지 못함")
         if not data or (data.get('updatedAt', 0) < now - now % 3600 and now % 3600 < 600):
             return None
         return await create_rating_layout(data, season_name, season_id)
