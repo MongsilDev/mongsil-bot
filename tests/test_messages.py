@@ -15,7 +15,7 @@ class NoticeTest(unittest.IsolatedAsyncioTestCase):
 
     def test_next_round_before_first_result(self):
         nxt = {'roundNo': 1, 'main': '비', 'sub': None, 'bans': []}
-        self.assertEqual(t.notice_text(board(next=nxt), image=True), "-# 1라운드 | 날씨 비")
+        self.assertEqual(t.notice_text(board(next=nxt), image=True), "1라운드 | 날씨 비")
         self.assertNotIn("라운드 |", t.notice_text(board(played=1, next={**nxt, 'roundNo': 2}), image=True))
         # 날씨도 금지 실험체도 없으면 라운드 번호만 있는 줄을 두지 않음
         self.assertEqual(t.next_lines({**nxt, 'main': None}), [])
@@ -25,9 +25,9 @@ class NoticeTest(unittest.IsolatedAsyncioTestCase):
             both = t.next_lines({'roundNo': 2, 'main': '맑음', 'sub': '비', 'bans': ['재키', '아야']})
             mixed = t.next_lines({'roundNo': 2, 'main': None, 'sub': None, 'bans': ['재키', '없는 이름']})
             many = t.next_lines({'roundNo': 2, 'main': '맑음', 'sub': '비', 'bans': ['재키', '아야', '없는 이름', '긴 이름 하나']})
-        self.assertEqual(both, ["-# 2라운드 | 날씨 맑음, 비 | 금지 <:Jackie:1> 재키 <:Aya:2> 아야"])
-        self.assertEqual(mixed, ["-# 2라운드 | 금지 <:Jackie:1> 재키, 없는 이름"])
-        self.assertEqual(many, ["-# 2라운드 | 날씨 맑음, 비", "-# 금지 <:Jackie:1> 재키, <:Aya:2> 아야, 없는 이름, 긴 이름 하나"])
+        self.assertEqual(both, ["2라운드 | 날씨 맑음, 비", "금지 <:Jackie:1> 재키 <:Aya:2> 아야"])
+        self.assertEqual(mixed, ["2라운드 | 금지 <:Jackie:1> 재키, 없는 이름"])
+        self.assertEqual(many, ["2라운드 | 날씨 맑음, 비", "금지 <:Jackie:1> 재키, <:Aya:2> 아야, 없는 이름, 긴 이름 하나"])
 
     def test_many_groups_other_mode(self):
         b = board(group='B', groups=3, mode='checkpoint', played=2,

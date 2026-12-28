@@ -218,7 +218,7 @@ class RefreshTest(unittest.IsolatedAsyncioTestCase):
         # 이미지는 못 받아도 글은 한 번 고치고 옛 이미지는 그대로 둠
         self.assertEqual(len(self.ch.edits), 1)
         self.assertNotIn('attachments', self.ch.edits[0][1])
-        self.assertEqual(text_of(self.ch.edits[0][1]['view']), "-# 1라운드 | 날씨 비")
+        self.assertEqual(text_of(self.ch.edits[0][1]['view']), "1라운드 | 날씨 비")
         self.assertEqual(t.notice_mark(t.live_get(mid)['notice']), t.IMAGE)
         # 기다린 뒤에는 정보 이미지로 바꿈
         self.info.side_effect = None

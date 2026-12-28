@@ -37,7 +37,7 @@ MODE = {'points': '포인트제', 'checkpoint': '체크포인트', 'double': '�
 LIVE_SECONDS = 30
 LINKS_SECONDS = 60
 # 다음 라운드 줄이 이 글자 수를 넘으면 금지 실험체를 다음 줄로 내림. 휴대폰 한 줄 기준
-NEXT_LINE_WIDTH = 36
+NEXT_LINE_WIDTH = 29
 # 안내 이미지를 못 받은 보드는 이만큼 지나서 다시 시도
 INFO_RETRY_SECONDS = 300
 # 대회의 조는 8개까지라 서버 하나에서 모든 조를 켤 수 있게 함. 사람당 한도는 /대회로 켠 보드만 셈
@@ -309,13 +309,13 @@ def next_lines(n: dict) -> List[str]:
     bans = n.get('bans') or []
     if not weather and not bans:
         return []
-    head = f"-# {n['roundNo']}라운드" + (f" | 날씨 {weather}" if weather else '')
+    head = f"{n['roundNo']}라운드" + (f" | 날씨 {weather}" if weather else '')
     if not bans:
         return [head]
     # 얼굴 이모지는 화면에서 두 글자 폭
     width = len(head) + 6 + sum(len(name) + 3 for name in bans)
     if width > NEXT_LINE_WIDTH:
-        return [head, '-# 금지 ' + ban_text(bans)]
+        return [head, '금지 ' + ban_text(bans)]
     return [f"{head} | 금지 {ban_text(bans)}"]
 
 
@@ -389,10 +389,10 @@ def notice_view(b: dict, state: str = 'on', png: Optional[bytes] = None, image: 
                         else ui.MediaGallery(discord.MediaGalleryItem('attachment://tournament.png')))
     if text := notice_text(b, state, image):
         children.append(ui.TextDisplay(text))
-    view.add_item(ui.Container(*children, accent_colour=visual.colour('tournament')))
     # 삭제된 대회는 순위표 주소가 열리지 않음
     if state != 'gone':
-        view.add_item(ui.ActionRow(link_button(b)))
+        children.append(ui.ActionRow(link_button(b)))
+    view.add_item(ui.Container(*children, accent_colour=visual.colour('tournament')))
     return view
 
 
@@ -403,16 +403,16 @@ def csv_text(b: dict) -> str:
     return "이 채널에 올린 결과 CSV는 순위에 반영됩니다."
 
 
-def info_view(text: str) -> ui.LayoutView:
+def info_view(text: str, button: Optional[ui.Button] = None) -> ui.LayoutView:
     view = ui.LayoutView(timeout=None)
-    view.add_item(ui.Container(ui.TextDisplay(text), accent_colour=visual.colour('tournament')))
+    row = [ui.ActionRow(button)] if button else []
+    view.add_item(ui.Container(ui.TextDisplay(text), *row, accent_colour=visual.colour('tournament')))
     return view
 
 
 def no_code_view() -> ui.LayoutView:
-    view = info_view(NO_CODE)
-    view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="Labs 점수 계산기", url=labs_link("/er/score", "tournament"))))
-    return view
+    return info_view(NO_CODE, ui.Button(style=discord.ButtonStyle.link, label="Labs 점수 계산기",
+                                        url=labs_link("/er/score", "tournament")))
 
 
 def replays_of(b: dict) -> list:
@@ -441,8 +441,8 @@ def round_view(b: dict, png: bytes) -> ui.LayoutView:
     lines = replay_lines(b) if b['ended'] else next_lines(b['next']) if b.get('next') else []
     if lines:
         children.append(ui.TextDisplay('\n'.join(lines)))
+    children.append(ui.ActionRow(link_button(b)))
     view.add_item(ui.Container(*children, accent_colour=visual.colour('tournament')))
-    view.add_item(ui.ActionRow(link_button(b)))
     return view
 
 
@@ -455,10 +455,10 @@ def card_view(b: dict, png: bytes) -> ui.LayoutView:
         foot.append(f"-# 마지막 수정 <t:{b['updatedAt'] // 1000}:R>")
     if foot:
         children.append(ui.TextDisplay('\n'.join(foot)))
-    view.add_item(ui.Container(*children, accent_colour=visual.colour('tournament')))
     if b['groupCount'] > 1:
-        view.add_item(ui.ActionRow(GroupSelect(b['code'], b['groups'], b['group'])))
-    view.add_item(ui.ActionRow(RefreshButton(b['code'], b['group']), link_button(b)))
+        children.append(ui.ActionRow(GroupSelect(b['code'], b['groups'], b['group'])))
+    children.append(ui.ActionRow(RefreshButton(b['code'], b['group']), link_button(b)))
+    view.add_item(ui.Container(*children, accent_colour=visual.colour('tournament')))
     return view
 
 
@@ -471,10 +471,7 @@ def result_view(r: dict) -> ui.LayoutView:
         text = '\n'.join(lines)
     else:
         text = discord.utils.escape_markdown(r['message'])
-    view = ui.LayoutView(timeout=None)
-    view.add_item(ui.Container(ui.TextDisplay(text), accent_colour=visual.colour('tournament')))
-    view.add_item(ui.ActionRow(ui.Button(style=discord.ButtonStyle.link, label="순위표", url=r['url'])))
-    return view
+    return info_view(text, link_button(r))
 
 
 # 자동 갱신 기록. message_id는 안내 메시지, image_id는 마지막으로 올린 순위 이미지 메시지.
@@ -777,8 +774,9 @@ def keep_file(key: int, channel_id: int, message_id: int, author_id: int, author
 
 
 def retry_view(key: int) -> ui.LayoutView:
-    view = create_error_layout(RELAY_DOWN)
-    view.add_item(ui.ActionRow(RelayRetryButton(key)))
+    view = ui.LayoutView(timeout=None)
+    view.add_item(ui.Container(ui.TextDisplay(RELAY_DOWN), ui.ActionRow(RelayRetryButton(key)),
+                               accent_colour=discord.Colour.red()))
     return view
 
 
