@@ -128,6 +128,17 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(self.ch1.sent), self.ch1.edits), (1, []))
         self.assertIn("더 이상 순위를 올리지", text_of(self.ch1.sent[0][1]['view']))
 
+    async def test_late_answer_of_old_scrim_board_keeps_the_new_one(self):
+        with self.changed([link(101, by=None)]):
+            await self.cog.sync_code(CODE)
+
+        async def gone_after_relink(*_, **__):
+            t.live_put(101, 101, 1, board(OTHER), 0, '')
+            raise t.NotFoundError('x', t.GONE)
+        with mock.patch.object(t, 'fetch_board', gone_after_relink):
+            await self.cog.refresh(101)
+        self.assertEqual([r['code'] for r in t.boards_in(101)], [OTHER])
+
     async def test_scrim_board_of_the_day_before_stops_quietly(self):
         with self.changed([link(101, by=None)]):
             await self.cog.sync_code(CODE)

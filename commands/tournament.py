@@ -486,6 +486,12 @@ def live_get(message_id: int) -> Optional[sqlite3.Row]:
     return db.execute("SELECT * FROM live_boards WHERE message_id = ?", (message_id,)).fetchone()
 
 
+def live_same(row: sqlite3.Row) -> bool:
+    """기다리는 사이 보드가 멈추지 않았는지. 안내가 없는 채널은 다음 대회도 같은 message_id를 씀"""
+    now = live_get(row['message_id'])
+    return now is not None and (now['code'], now['grp']) == (row['code'], row['grp'])
+
+
 def live_put(message_id: int, channel_id: int, guild_id: int, b: dict, user_id: int, notice: str) -> None:
     # version 0이면 다음 tick이 since 없이 조회해 첫 이미지를 못 올렸어도 다시 올림
     db.execute("INSERT OR REPLACE INTO live_boards (message_id, channel_id, guild_id, code, grp, version, "
@@ -1069,14 +1075,14 @@ class Tournament(commands.Cog):
                     return
                 png = await fetch_image(row['code'], row['grp']) if b is not UNCHANGED and b['played'] else None
             except (NotFoundError, ValidationError) as e:
-                if live_get(mid):
+                if live_same(row):
                     await self.stop(row, 'gone' if isinstance(e, NotFoundError) else 'nogroup')
                 return
             except ServiceDownError as e:
                 logger.warning(f"자동 갱신 조회 실패 {row['code']}: {e.message}")
                 return
             # 조회하는 사이 보드를 멈췄으면 아무것도 올리지 않음
-            if not live_get(mid):
+            if not live_same(row):
                 return
             if b is UNCHANGED:
                 # 이미지를 못 받은 안내는 바뀐 것이 없어도 다시 고침
@@ -1092,7 +1098,7 @@ class Tournament(commands.Cog):
                 except discord.NotFound:
                     pass
                 image_id, last_round = None, 0
-                if not live_get(mid):
+                if not live_same(row):
                     return
             if png is not None:
                 new_round = b['played'] > last_round
@@ -1101,7 +1107,7 @@ class Tournament(commands.Cog):
                 key = (row['channel_id'], row['code'], row['grp'])
                 self._posted[key] = self._posted.get(key, 0) + 1
                 # 이미지를 올리는 사이 보드를 멈췄으면 안내 메시지를 고치지 않음
-                if not live_get(mid):
+                if not live_same(row):
                     return
             if b['ended']:
                 live_drop(mid)
@@ -1113,7 +1119,8 @@ class Tournament(commands.Cog):
             if notice_key(b) != row['notice'] and not no_notice(row):
                 await self.fix_notice(row, notice, b)
         except discord.NotFound:
-            live_drop(mid)
+            if live_same(row):
+                live_drop(mid)
             logger.info(f"자동 갱신 안내 메시지 없음, 끔 {row['code']} {mid}")
         except discord.Forbidden:
             # 권한이 돌아오면 이어서 올림
