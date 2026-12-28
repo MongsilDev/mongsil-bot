@@ -1070,7 +1070,7 @@ class Tournament(commands.Cog):
                 b = await fetch_board(row['code'], row['grp'], since=row['version'])
                 # 권한이 돌아오면 이어서 올림. 끝난 조는 더 올릴 것이 없어 한도에서 뺌
                 if self.muted(row['channel_id']):
-                    if b is not UNCHANGED and b['ended']:
+                    if b is not UNCHANGED and b['ended'] and live_same(row):
                         live_drop(mid)
                     return
                 png = await fetch_image(row['code'], row['grp']) if b is not UNCHANGED and b['played'] else None
