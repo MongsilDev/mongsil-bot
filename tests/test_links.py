@@ -8,8 +8,8 @@ from helpers import CODE, OTHER, FakeChannel, FakeClient, FakeGuild, add_board, 
 import discord
 
 
-def link(cid, group='A'):
-    return {'group': group, 'channelId': str(cid), 'guild': '서버', 'channel': f'채널{cid}'}
+def link(cid, group='A', by='5'):
+    return {'by': by, 'group': group, 'channelId': str(cid), 'guild': '서버', 'channel': f'채널{cid}'}
 
 
 class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
@@ -50,8 +50,8 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         channels = [FakeChannel(1000 + i, FakeGuild(100 + i // 8)) for i in range(56)]
         other = FakeChannel(2000, FakeGuild(200))
         cog = t.Tournament(FakeClient(*channels, other))
-        links = [{'code': codes[i // 8], 'by': '7', **link(c.id, 'ABCDEFGH'[i % 8])} for i, c in enumerate(channels)]
-        links.append({'code': OTHER, 'by': '8', **link(other.id)})
+        links = [{'code': codes[i // 8], **link(c.id, 'ABCDEFGH'[i % 8], '7')} for i, c in enumerate(channels)]
+        links.append({'code': OTHER, **link(other.id, by='8')})
         for _ in range(2):
             with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=links)):
                 await cog.sync_all()
@@ -86,7 +86,7 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         # 다시 들어온 뒤 채널 권한이 생기면 안내를 새로 올림
         for perms, sent in ((discord.Permissions.none(), 0), (discord.Permissions.all(), 1)):
             self.ch1.perms = perms
-            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': '7', **link(101)}])):
+            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, **link(101, by='7')}])):
                 await self.cog.sync_all()
             self.assertEqual((len(self.ch1.sent), len(t.boards_in(101))), (sent, sent))
 
@@ -95,7 +95,7 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         add_board(self.ch1)
         # 운영자가 연결한 채널을 스크림봇이 다시 연결하면 by가 비어서 옴
         for by, saved in (('7', 7), (None, 0)):
-            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, 'by': by, **link(101)}])):
+            with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=[{'code': CODE, **link(101, by=by)}])):
                 await self.cog.sync_all()
             self.assertEqual(db.execute("SELECT linked_by FROM result_links").fetchone()[0], saved)
 
@@ -103,11 +103,37 @@ class LinkSyncTest(unittest.IsolatedAsyncioTestCase):
         channels = [FakeChannel(1000 + i, FakeGuild(100 + i // 8)) for i in range(24)]
         cog = t.Tournament(FakeClient(*channels))
         codes = ['ABCDE' + c for c in 'FGH']
-        links = [{'code': codes[i // 8], 'by': None, **link(c.id, 'ABCDEFGH'[i % 8])} for i, c in enumerate(channels)]
+        links = [{'code': codes[i // 8], **link(c.id, 'ABCDEFGH'[i % 8], None)} for i, c in enumerate(channels)]
         for _ in range(2):
             with mock.patch.object(t, 'fetch_all_links', mock.AsyncMock(return_value=links)):
                 await cog.sync_all()
-        self.assertEqual([len(c.sent) for c in channels], [1] * 24)
+        self.assertEqual([len(t.boards_in(c.id)) for c in channels], [1] * 24)
+
+    async def test_scrim_link_posts_ranking_without_notice(self):
+        with self.changed([link(101, by=None)]):
+            await self.cog.sync_code(CODE)
+        self.assertEqual(self.ch1.sent, [])
+        mid = t.boards_in(101)[0]['message_id']
+        for b in (board(played=1, version=2), board(played=4, version=3, ended=True)):
+            with mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=b)), \
+                    mock.patch.object(t, 'fetch_image', mock.AsyncMock(return_value=b'png')):
+                await self.cog.refresh(mid)
+        self.assertEqual((len(self.ch1.sent), self.ch1.edits, t.boards_in(101)), (2, [], []))
+
+    async def test_scrim_link_tells_why_it_stopped(self):
+        with self.changed([link(101, by=None)]):
+            await self.cog.sync_code(CODE)
+        with self.changed([]):
+            await self.cog.sync_code(CODE)
+        self.assertEqual((len(self.ch1.sent), self.ch1.edits), (1, []))
+        self.assertIn("더 이상 순위를 올리지", text_of(self.ch1.sent[0][1]['view']))
+
+    async def test_scrim_board_of_the_day_before_stops_quietly(self):
+        with self.changed([link(101, by=None)]):
+            await self.cog.sync_code(CODE)
+        with mock.patch.object(t, 'fetch_links', mock.AsyncMock(side_effect=t.NotFoundError('x', t.GONE))):
+            await self.cog.sync_code(CODE)
+        self.assertEqual((self.ch1.sent, self.ch1.edits, t.boards_in(101)), ([], [], []))
 
     async def test_removed_link_stops_board(self):
         t.copy_set(101, 1, CODE, 'A')

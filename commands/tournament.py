@@ -475,7 +475,12 @@ def result_view(r: dict) -> ui.LayoutView:
 
 
 # 자동 갱신 기록. message_id는 안내 메시지, image_id는 마지막으로 올린 순위 이미지 메시지.
-# started_by는 /대회로 켠 사람이고, Labs 관리 화면 연결로 켠 보드는 0
+# started_by는 /대회로 켠 사람이고, Labs 관리 화면 연결로 켠 보드는 0.
+# 스크림봇이 연결한 채널은 스크림봇의 조 공지에 대회 정보가 있어 안내를 올리지 않고 message_id에 채널 ID를 둠
+
+def no_notice(row: sqlite3.Row) -> bool:
+    return row['message_id'] == row['channel_id']
+
 
 def live_get(message_id: int) -> Optional[sqlite3.Row]:
     return db.execute("SELECT * FROM live_boards WHERE message_id = ?", (message_id,)).fetchone()
@@ -589,6 +594,11 @@ def person_full(user_id: int, ignore: Tuple[int, ...] = ()) -> bool:
     rows = db.execute("SELECT b.message_id FROM live_boards b LEFT JOIN result_links l ON l.channel_id = b.channel_id "
                       "WHERE b.started_by = ? OR l.linked_by = ?", (user_id, user_id))
     return sum(r['message_id'] not in ignore for r in rows) >= LIVE_PER_LINKER
+
+
+def linked_by_scrim(channel_id: int) -> bool:
+    row = db.execute("SELECT linked_by FROM result_links WHERE channel_id = ?", (channel_id,)).fetchone()
+    return bool(row) and not row['linked_by']
 
 
 def linker_full(channel_id: int, ignore: Tuple[int, ...] = ()) -> bool:
@@ -1071,7 +1081,7 @@ class Tournament(commands.Cog):
             if b is UNCHANGED:
                 # 이미지를 못 받은 안내는 바뀐 것이 없어도 다시 고침
                 old = json.loads(row['board'])
-                if notice_key(old) != row['notice'] and not self.info_waiting(mid):
+                if notice_key(old) != row['notice'] and not no_notice(row) and not self.info_waiting(mid):
                     await self.fix_notice(row, notice, old)
                 return
             # 라운드를 모두 지웠으면 빈 순위표 대신 마지막 이미지를 지움
@@ -1095,11 +1105,12 @@ class Tournament(commands.Cog):
                     return
             if b['ended']:
                 live_drop(mid)
-                await notice.edit(view=notice_view(b, 'ended', image=has_image(row['notice'])))
+                if not no_notice(row):
+                    await notice.edit(view=notice_view(b, 'ended', image=has_image(row['notice'])))
                 return
             live_save(mid, b, image_id, last_round)
             # 안내 내용이 같으면 고치지 않음. 봇이 꺼진 사이 지워졌으면 NotFound로 끔
-            if notice_key(b) != row['notice']:
+            if notice_key(b) != row['notice'] and not no_notice(row):
                 await self.fix_notice(row, notice, b)
         except discord.NotFound:
             live_drop(mid)
@@ -1140,11 +1151,16 @@ class Tournament(commands.Cog):
             live_note(mid, notice_key(b, mark))
 
     async def stop(self, row: sqlite3.Row, state: str) -> None:
-        """보드를 멈추고 안내 메시지를 멈춘 이유로 고침"""
+        """보드를 멈추고 안내 메시지를 멈춘 이유로 고침. 안내가 없는 채널에는 새로 올림"""
         live_drop(row['message_id'])
-        notice = self.client.get_partial_messageable(row['channel_id']).get_partial_message(row['message_id'])
+        channel = self.client.get_partial_messageable(row['channel_id'])
+        b = json.loads(row['board'])
         try:
-            await notice.edit(view=notice_view(json.loads(row['board']), state, image=has_image(row['notice'])))
+            if not no_notice(row):
+                await channel.get_partial_message(row['message_id']).edit(view=notice_view(b, state, image=has_image(row['notice'])))
+            # 스크림봇은 전날 대회를 지우고 다음 대회를 연결하므로 그때는 올리지 않음
+            elif state not in ('gone', 'replaced'):
+                await channel.send(view=notice_view(b, state))
         except DISCORD_ERRORS as e:
             logger.info(f"자동 갱신 안내 고치기 실패 {row['code']} {state}: {type(e).__name__}")
         logger.info(f"자동 갱신 멈춤 {row['code']} {row['grp']} {state}")
@@ -1197,7 +1213,8 @@ class Tournament(commands.Cog):
         try:
             b = await fetch_board(code, group)
             if not b['ended']:
-                await self.start(channel, guild.id, b, await fetch_image(code, group) if b['played'] else None, 0)
+                await self.start(channel, guild.id, b, await fetch_image(code, group) if b['played'] else None, 0,
+                                 message_id=channel_id if linked_by_scrim(channel_id) else None)
         except (NotFoundError, ServiceDownError, ValidationError) as e:
             logger.info(f"연결 안내 실패 {code} {group}: {e.message}")
             again = isinstance(e, ServiceDownError)

@@ -28,13 +28,13 @@ class LinkNoticeTest(unittest.IsolatedAsyncioTestCase):
         channel = FakeChannel(101)
         links = {101: (CODE, 'A')}
         # 봇이 켜진 직후라 서버가 아직 열리지 않음
-        await t.Tournament(FakeClient()).apply(CODE, links, post=True)
+        await t.Tournament(FakeClient()).apply(CODE, links, post=True, by={101: 5})
         self.assertEqual(self.pending(), [101])
 
         t._retry.clear()
         t._retry.update({r['channel_id']: (r['code'], r['grp'])
                          for r in db.execute("SELECT channel_id, code, grp FROM result_links WHERE pending = 1")})
-        everything = mock.AsyncMock(return_value=[{'code': CODE, 'group': 'A', 'channelId': '101'}])
+        everything = mock.AsyncMock(return_value=[{'code': CODE, 'group': 'A', 'channelId': '101', 'by': '5'}])
         with mock.patch.object(t, 'fetch_all_links', everything), \
                 mock.patch.object(t, 'fetch_board', mock.AsyncMock(return_value=board())):
             await t.Tournament(FakeClient(channel)).sync_all()
