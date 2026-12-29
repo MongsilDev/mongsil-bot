@@ -103,6 +103,9 @@ class LabsBudgetTest(unittest.IsolatedAsyncioTestCase):
             asked.append(nickname)
             return {}
 
+        async def record(nickname):
+            return await ask(nickname), None
+
         async def card(_client, _interaction, _nickname, uid, _owner, _loading, build, fast_reply=None):
             await build(uid or 'u1')
 
@@ -112,7 +115,7 @@ class LabsBudgetTest(unittest.IsolatedAsyncioTestCase):
         client = mock.Mock(get_user_nickname=mock.AsyncMock(return_value='u1'))
         with mock.patch.multiple(rank, **shared, fetch_recent_ranked=mock.AsyncMock(return_value=[]), create_rank_card=mock.AsyncMock()), \
              mock.patch.multiple(recap, **shared, season_period=mock.AsyncMock(return_value=(None, None)), labs_recap=mock.AsyncMock(side_effect=ask)), \
-             mock.patch.object(cards, 'player_skins', mock.AsyncMock(side_effect=ask)), \
+             mock.patch.multiple(cards, player_skins=mock.AsyncMock(side_effect=ask), player_record=mock.AsyncMock(side_effect=record)), \
              mock.patch.object(cards, 'render', mock.AsyncMock(return_value=None)), \
              mock.patch.multiple(account, show_card=card, check_account=mock.AsyncMock(return_value=''), account_view=mock.AsyncMock()):
             for i in range(times):

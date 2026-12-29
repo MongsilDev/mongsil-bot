@@ -14,7 +14,7 @@ from discord.ext import commands
 
 from client import ERClient
 from commands import account
-from commands.rank import most_played
+from commands.rank import labs_covers, most_played
 from commands.season import KST, get_ranked_season, season_period
 from utils import cards, labs_tier, visual
 from utils.api_client import api_client, labs_response
@@ -29,8 +29,6 @@ from utils.tier_system import TierSystem
 logger = get_logger('시즌 결산')
 
 LABS_TIMEOUT = 6
-# 다른 서버 게임이 절반을 넘거나, 이 비율과 이 게임 수를 모두 넘으면 공식 기록만 표시. Labs는 매시 집계라 방금 끝난 게임이 빠질 수 있음
-OTHER_SHARE, LATE_GAMES = .1, 5
 FAILED = "시즌 결산을 가져오는 중 오류가 발생했습니다.\n잠시 후 다시 시도해주세요."
 
 
@@ -95,7 +93,7 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
     if labs and (not start or labs['from'] / 1000 < start.timestamp()):
         labs, skins = None, {}
     # Labs 기록은 아시아1 게임뿐이라 다른 서버 게임이 많으면 게임 수와 맞지 않음
-    if labs and (labs['n'] * 2 < games or games - labs['n'] > max(games * OTHER_SHARE, LATE_GAMES)):
+    if labs and not labs_covers(labs['n'], games):
         labs = None
     head = f"{season_name} {'진행 중' if end and datetime.now(KST) < end else '결산'}"
     stats = [('게임', f'{games:,}'), ('1위', f"{int(record.get('totalWins', 0)):,}회"),
@@ -111,7 +109,7 @@ async def build_recap(client: ERClient, nickname: str, user_id: Optional[str] = 
     art, *faces = await asyncio.gather(cards.character_art(most[0].code, skins.get(most[0].code)) if most else asyncio.sleep(0),
                                        *(cards.character_face(p.code, skins.get(p.code)) for p in most))
     image = await cards.render(cards.rank_card, name, head, tier, icon, mmr, '', None, stats, art, 0, (),
-                               [(p.name, f'{p.games:,}게임', f'승률 {visual.fixed(p.win)}%', face) for p, face in zip(most, faces)])
+                               [(p.name, [(f'{p.games:,}게임', f'승률 {visual.fixed(p.win)}%')], face) for p, face in zip(most, faces)])
     view = ui.LayoutView(timeout=None)
     view.nickname = name
     if image:

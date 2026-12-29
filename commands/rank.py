@@ -27,6 +27,8 @@ logger = get_logger('랭크')
 RECENT_GAMES = 20
 # 한 쪽에 모든 모드의 게임 10개. 일반 게임이 많은 유저도 랭크 20게임을 채우는 상한
 RECENT_PAGES = 10
+# Labs 게임 수가 공식의 절반보다 적거나, 차이가 이 비율과 이 게임 수를 모두 넘으면 Labs 값을 쓰지 않음. 방금 끝난 게임은 한쪽에만 있을 수 있음
+OTHER_SHARE, LATE_GAMES = .1, 5
 TIER_ICON_URL = "https://cdn.mongsil.dev/mongsilbot/tier2/{icon}.png"
 
 
@@ -83,12 +85,19 @@ def flow(recent: List[Dict[str, Any]]) -> Tuple[List[int], int, int]:
     return [int(g.get('gameRank', 0)) for g in reversed(recent)], start_rp, rp_after(recent[0]) - start_rp
 
 
-def season_stats(stats: Dict[str, Any]) -> List[Tuple[str, str]]:
+def labs_covers(counted: int, games: int) -> bool:
+    """Labs가 집계한 랭크 게임 수가 공식 게임 수와 크게 다르지 않은지"""
+    return counted * 2 >= games and abs(games - counted) <= max(games * OTHER_SHARE, LATE_GAMES)
+
+
+def season_stats(stats: Dict[str, Any], averages: Optional[cards.Averages] = None) -> List[Tuple[str, str]]:
     games = int(stats.get('totalGames', 0))
     # 탑1은 솔로 승률과 같은 지표
     return [('게임', f'{games:,}'), ('승률', f"{visual.fixed(int(stats.get('totalWins', 0)) / games * 100 if games else 0, 1)}%"),
-            ('평균 순위', f"{visual.fixed(float(stats.get('averageRank', 0)), 1)}위"), ('평균 킬', f"{float(stats.get('averageKills', 0)):.1f}"),
-            ('평균 어시', f"{float(stats.get('averageAssistants', 0)):.1f}")]
+            ('평균 순위', f"{visual.fixed(float(stats.get('averageRank', 0)), 1)}위"),
+            ('평균 TK', visual.fixed(int(stats.get('totalTeamKills', 0)) / games if games else 0, 1)),
+            ('평균 킬', f"{float(stats.get('averageKills', 0)):.1f}"), ('평균 어시', f"{float(stats.get('averageAssistants', 0)):.1f}"),
+            *([('평균 딜', f'{int(visual.fixed(averages.damage)):,}')] if averages else [])]
 
 
 def most_played(stats: Dict[str, Any]) -> List[Tuple[int, int, float]]:
@@ -96,6 +105,16 @@ def most_played(stats: Dict[str, Any]) -> List[Tuple[int, int, float]]:
     top = sorted(stats.get('characterStats') or [], key=lambda c: c.get('totalGames', 0), reverse=True)[:3]
     return [(c.get('characterCode', 0), c['totalGames'], c.get('wins', 0) / c['totalGames'] * 100)
             for c in top if c.get('totalGames')]
+
+
+def most_rows(most: List[Tuple[int, int, float]], averages: Optional[cards.Averages]) -> List[List[Tuple[str, str]]]:
+    """실험체마다 이름 아래에 놓는 수치 줄. Labs에 없는 실험체가 하나라도 있으면 TK와 딜 줄을 모두 생략"""
+    rows = [[(f'{games:,}게임', f'승률 {visual.fixed(win)}%')] for _, games, win in most]
+    if averages and all(code in averages.chars for code, *_ in most):
+        for row, (code, *_) in zip(rows, most):
+            tk, damage = averages.chars[code]
+            row.append((f'TK {visual.fixed(tk, 1)}', f'딜 {int(visual.fixed(damage)):,}'))
+    return rows
 
 
 async def create_rank_card(
@@ -107,6 +126,7 @@ async def create_rank_card(
     recent: Optional[List[Dict[str, Any]]] = None,
     client: Optional[ERClient] = None,
     skins: Optional[Dict[int, int]] = None,
+    averages: Optional[cards.Averages] = None,
 ) -> Optional[ui.LayoutView]:
     """랭크 이미지 카드. 그리지 못하면 None"""
     mmr = int(stats.get('mmr', 0))
@@ -120,9 +140,9 @@ async def create_rank_card(
                                        *(cards.character_face(code, (skins or {}).get(code)) for code, *_ in most))
     places, start_rp, _ = flow(recent) if recent else ([], 0, 0)
     image = await cards.render(
-        cards.rank_card, actual_nickname, " | ".join(filter(None, [season_name, place])), tier, icon, mmr, line, ratio, season_stats(stats), art,
+        cards.rank_card, actual_nickname, " | ".join(filter(None, [season_name, place])), tier, icon, mmr, line, ratio, season_stats(stats, averages), art,
         start_rp, [(rp_after(g), p) for g, p in zip(reversed(recent or []), places)],
-        [(get_character_name(code), f'{games:,}게임', f'승률 {visual.fixed(win)}%', face) for (code, games, win), face in zip(most, faces)])
+        [(get_character_name(code), rows, face) for (code, *_), rows, face in zip(most, most_rows(most, averages), faces)])
     if not image:
         return None
 
@@ -140,6 +160,7 @@ def create_rank_layout(
     cuts: Tuple[Optional[int], Optional[int]] = (None, None),
     recent: Optional[List[Dict[str, Any]]] = None,
     client: Optional[ERClient] = None,
+    averages: Optional[cards.Averages] = None,
 ) -> ui.LayoutView:
     """이미지 카드를 그리지 못했을 때 보내는 글 카드"""
     mmr = int(stats.get('mmr', 0))
@@ -161,7 +182,7 @@ def create_rank_layout(
         header_lines.append(f"`{visual.gauge(ratio, 10)}` {label}까지 **{left:,}** RP")
     container_items = [ui.Section(ui.TextDisplay("\n".join(header_lines)), accessory=ui.Thumbnail(media=icon_url))]
 
-    container_items += [ui.Separator(), ui.TextDisplay(" | ".join(f"{name} **{value}**" for name, value in season_stats(stats)))]
+    container_items += [ui.Separator(), ui.TextDisplay(" | ".join(f"{name} **{value}**" for name, value in season_stats(stats, averages)))]
 
     if recent:
         places, start_rp, gain = flow(recent)
@@ -254,11 +275,11 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
 
     try:
         loading = asyncio.ensure_future(fetch_user_stats_solo(client, user_id, season_id))
-        stats, user_rank, recent, skins = await asyncio.gather(
+        stats, user_rank, recent, (skins, averages) = await asyncio.gather(
             loading,
             fetch_user_rank(client, user_id, season_id),
             fetch_recent_ranked(client, user_id, season_id, loading),
-            cards.player_skins(nickname) if ask_labs else asyncio.sleep(0, {}),
+            cards.player_record(nickname) if ask_labs else asyncio.sleep(0, ({}, None)),
         )
     except NoRankedStatsError:
         view = await build_previous_view(client, nickname, user_id, season_id, buttons)
@@ -272,8 +293,10 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
             and int(stats.get('mmr', 0)) >= TierSystem.TIERS["미스릴"]["base"]):
         cuts = current_cuts(season_id)
 
+    if averages and not labs_covers(averages.games, int(stats.get('totalGames', 0))):
+        averages = None
     card = (nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
-    view = await create_rank_card(*card, skins) or create_rank_layout(*card)
+    view = await create_rank_card(*card, skins, averages) or create_rank_layout(*card, averages)
     if isinstance(view, RankView):
         view.uid = user_id
     return view

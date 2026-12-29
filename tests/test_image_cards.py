@@ -16,7 +16,7 @@ from commands import concurrent, playtime, rank, season
 from utils import cards, visual
 from web.discord_render import render_view
 
-STATS = {'nickname': 'Foo', 'mmr': 6454, 'totalGames': 412, 'totalWins': 54, 'averageRank': 4.6,
+STATS = {'nickname': 'Foo', 'mmr': 6454, 'totalGames': 412, 'totalWins': 54, 'totalTeamKills': 3667, 'averageRank': 4.6,
          'characterStats': [{'characterCode': 21, 'totalGames': 52, 'wins': 11}, {'characterCode': 90, 'totalGames': 350, 'wins': 39},
                             {'characterCode': 1, 'totalGames': 0}]}
 RECENT = [{'gameRank': p, 'mmrBefore': 6454 - 10 * (i + 1), 'mmrAfter': 6454 - 10 * i} for i, p in enumerate([1] * 5 + [4] * 7)]
@@ -67,6 +67,16 @@ class SkinArtTest(unittest.IsolatedAsyncioTestCase):
              mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(return_value=mock.Mock(get=mock.Mock(return_value=response)))):
             self.assertEqual(await cards.player_skins('Foo'), {})
 
+    async def test_labs_record(self):
+        response = mock.MagicMock(status=200, json=mock.AsyncMock())
+        response.__aenter__.return_value = response
+        with mock.patch.dict('os.environ', LABS_BOT_TOKEN='t'), \
+             mock.patch.object(cards.api_client, 'get_session', mock.AsyncMock(return_value=mock.Mock(get=mock.Mock(return_value=response)))):
+            for average, expected in (({'n': 3, 'tk': 5, 'dmg': 4000, 'chars': {'6': {'n': 3, 'tk': 5, 'dmg': 4000}}}, (3, 4000, {6: (5, 4000)})), (None, None)):
+                response.json.return_value = {'skins': {'6': 1006002}, 'average': average}
+                self.assertEqual(await cards.player_record('Foo'), ({6: 1006002}, expected))
+                self.assertEqual(await cards.player_skins('Foo'), {6: 1006002})
+
 
 class ImageCardTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -90,22 +100,37 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels(view), ['플레이 시간', 'Labs 전적', 'DAK.GG'])
         self.assertEqual((view.uid, view.nickname, text(view)), ('u1', 'Foo', ''))
         self.assertIsNone(gallery(view).description)
-        self.assertEqual(sizes(view), {'rank.webp': (2160, 1350)})
+        self.assertEqual(sizes(view), {'rank.webp': (2160, 1278)})
         cards.character_art.assert_awaited_once_with(90, None)
-        self.assertEqual(drawn.call_args.args[7], [('게임', '412'), ('승률', '13.1%'), ('평균 순위', '4.6위'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
-        self.assertEqual([m[1:3] for m in drawn.call_args.args[11]], [('350게임', '승률 11%'), ('52게임', '승률 21%')])
+        self.assertEqual(drawn.call_args.args[7], [('게임', '412'), ('승률', '13.1%'), ('평균 순위', '4.6위'), ('평균 TK', '8.9'), ('평균 킬', '0.0'), ('평균 어시', '0.0')])
+        self.assertEqual([m[1] for m in drawn.call_args.args[11]], [[('350게임', '승률 11%')], [('52게임', '승률 21%')]])
 
     async def test_most_used_skin(self):
-        with mock.patch.object(cards, 'player_skins', mock.AsyncMock(return_value={90: 1090002})):
+        with mock.patch.object(cards, 'player_record', mock.AsyncMock(return_value=({90: 1090002}, None))):
             await self.rank()
         cards.character_art.assert_awaited_once_with(90, 1090002)
         self.assertEqual([c.args for c in cards.character_face.await_args_list], [(90, 1090002), (21, None)])
+
+    async def averages(self, games, chars):
+        """Labs가 준 평균으로 그린 카드의 시즌 수치 끝 칸, 실험체 수치 줄, 크기"""
+        record = mock.AsyncMock(return_value=({}, cards.Averages(games, 14820.5, chars)))
+        with mock.patch.object(cards, 'player_record', record), mock.patch.object(cards, 'rank_card', side_effect=cards.rank_card) as drawn:
+            view = await self.rank()
+        return drawn.call_args.args[7][-1], [m[1][1:] for m in drawn.call_args.args[11]], sizes(view)['rank.webp']
+
+    async def test_labs_averages(self):
+        both = {90: (9.45, 13210.4), 21: (8.0, 940.0)}
+        self.assertEqual(await self.averages(411, both), (('평균 딜', '14,821'), [[('TK 9.4', '딜 13,210')], [('TK 8.0', '딜 940')]], (2160, 1350)))
+        self.assertEqual(await self.averages(412, {90: both[90]}), (('평균 딜', '14,821'), [[], []], (2160, 1278)))
+        # 집계가 덜 되었거나 지난 시즌을 집계한 Labs 값
+        for games in (300, 900):
+            self.assertEqual(await self.averages(games, both), (('평균 어시', '0.0'), [[], []], (2160, 1278)))
 
     async def test_rank_without_recent_games(self):
         with mock.patch.object(sys.modules[__name__], 'RECENT', []):
             view = await self.rank()
             alone = await self.rank(characterStats=[])
-        self.assertEqual((sizes(view), sizes(alone)), ({'rank.webp': (2160, 954)}, {'rank.webp': (2160, 732)}))
+        self.assertEqual((sizes(view), sizes(alone)), ({'rank.webp': (2160, 894)}, {'rank.webp': (2160, 672)}))
 
     def test_flow_from_first_game_of_season(self):
         self.assertEqual(rank.flow([{'gameRank': 8, 'mmrBefore': 0, 'mmrAfter': 120}]), ([8], 0, 120))
@@ -202,7 +227,7 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_web_preview_uses_image_size(self):
         html = render_view(await self.rank())
-        self.assertIn('width="2160" height="1350"', html)
+        self.assertIn('width="2160" height="1278"', html)
 
 
 class CharacterArtTest(unittest.IsolatedAsyncioTestCase):

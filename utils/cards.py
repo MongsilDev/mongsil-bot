@@ -137,22 +137,37 @@ def labs_allowed(interaction) -> bool:
     return not _labs_names.update_rate_limit(interaction)
 
 
-async def player_skins(nickname: str) -> Dict[int, int]:
-    """실험체 코드마다 이번 시즌 랭크에서 가장 많이 쓴 스킨. Labs가 답하지 않으면 비움"""
+class Averages(NamedTuple):
+    """Labs가 집계한 이번 시즌 랭크. chars는 실험체 코드마다 평균 TK와 평균 딜"""
+    games: int
+    damage: float
+    chars: Dict[int, Tuple[float, float]]
+
+
+async def player_record(nickname: str) -> Tuple[Dict[int, int], Optional[Averages]]:
+    """실험체 코드마다 이번 시즌 랭크에서 가장 많이 쓴 스킨과 랭크 평균. Labs가 답하지 않으면 비움"""
     token = os.getenv('LABS_BOT_TOKEN')
     if not token:
-        return {}
+        return {}, None
     try:
         session = await api_client.get_session()
         async with labs_response(lambda t: session.get(f"{config.labs_api_url}/api/bot/skins", params={'n': nickname},
                                                        headers={'x-bot-token': token}, timeout=t), SKIN_TIMEOUT) as response:
             if response.status == 200:
-                return {int(code): int(skin) for code, skin in dict((await response.json())['skins']).items()}
+                body = await response.json()
+                average = body.get('average')
+                return ({int(code): int(skin) for code, skin in dict(body['skins']).items()},
+                        average and Averages(int(average['n']), float(average['dmg']),
+                                             {int(code): (float(c['tk']), float(c['dmg'])) for code, c in average['chars'].items()}))
             if response.status != 404:
                 logger.warning(f"Labs 스킨 응답 {response.status}")
-    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, ValueError) as e:
+    except (aiohttp.ClientError, asyncio.TimeoutError, AttributeError, KeyError, TypeError, ValueError) as e:
         logger.warning(f"Labs 스킨 조회 실패: {type(e).__name__}")
-    return {}
+    return {}, None
+
+
+async def player_skins(nickname: str) -> Dict[int, int]:
+    return (await player_record(nickname))[0]
 
 
 async def labs_image(name: str, kind: str = 'webp') -> Optional[bytes]:
@@ -322,7 +337,7 @@ def _paste_tier(card: Card, icon: str, x: float, y: float, size: float) -> None:
     card.image.paste(badge, (px(x), px(y)), badge)
 
 
-def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[Art]]], base, dim, weight: str = 'Medium') -> None:
+def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[Art]]], base) -> None:
     """한 줄에 세 명까지. people은 이름, 수치, 얼굴 그림"""
     cell = (W - PAD * 2) / 3
     for i, (name, line, face) in enumerate(people):
@@ -331,37 +346,55 @@ def _people(card: Card, y: float, people: Sequence[Tuple[str, str, Optional[Art]
         if face:
             card.circle(x + 23, y, 23, face)
         card.text(x + 56, y - 5, name, LABEL)
-        card.text(x + 56, y + 18, line, LABEL, INK if weight == 'Bold' else dim, weight)
+        card.text(x + 56, y + 18, line, LABEL, weight='Bold')
+
+
+def _most(card: Card, y: float, people: Sequence[Tuple[str, Sequence[Tuple[str, str]], Optional[Art]]], base, dim) -> None:
+    """한 줄에 세 명까지. people은 이름, 이름 아래에 두 칸씩 놓는 수치 줄, 얼굴 그림"""
+    cell = (W - PAD * 2) / 3
+    second = 66 + max(card.width(left, LABEL) for _, rows, _ in people for left, _ in rows)
+    for i, (name, rows, face) in enumerate(people):
+        x = PAD + cell * i
+        card.dot(x + 23, y, 23, base)
+        if face:
+            card.circle(x + 23, y, 23, face)
+        line = y + (6 if len(rows) > 1 else 7) - 12 * len(rows)
+        card.text(x + 56, line, name, LABEL)
+        for left, right in rows:
+            line += 24
+            card.text(x + 56, line, left, LABEL, dim)
+            card.text(x + second, line, right, LABEL, dim)
 
 
 def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: str, ratio: Optional[float],
               stats: Sequence[Tuple[str, str]], art: Optional[Art], start: int = 0, games: Sequence[Tuple[int, int]] = (),
-              most: Sequence[Tuple[str, str, str, Optional[Art]]] = ()) -> bytes:
-    """티어와 RP, 시즌 수치, 최근 게임, 많이 한 실험체. games는 오래된 순이고 항목은 게임 뒤 RP와 순위. most는 이름, 게임 수, 승률, 얼굴 그림"""
+              most: Sequence[Tuple[str, Sequence[Tuple[str, str]], Optional[Art]]] = ()) -> bytes:
+    """티어와 RP, 시즌 수치, 최근 게임, 많이 한 실험체. games는 오래된 순이고 항목은 게임 뒤 RP와 순위. most는 이름, 두 칸씩 놓는 수치 줄, 얼굴 그림"""
     base = rgb(TIER_COLOURS.get(icon, TIER_COLOURS['0']))
     bg, low, tint = mix(BLACK, base, .20), mix(BLACK, base, .09), mix(base, (255, 255, 255), .45)
-    dim, top = mix(low, INK, .75), 170
+    dim, top = mix(low, INK, .75), 150
     values = [start] + [rp for rp, _ in games]
     high, least = max(values), min(values)
     flow = high > least and len(games) > 1
     recent = top + 74
-    people = recent + ((132 if flow else 74) if games else 0)
-    card = Card(people + (74 if most else 0), bg)
+    people = recent + ((128 if flow else 74) if games else 0)
+    bottom = 50 + 24 * len(most[0][1]) if most else 0
+    card = Card(people + bottom, bg)
     if art:
         _paste_art(card, art, top)
     else:
-        _paste_tier(card, icon, W - PAD - 130, (top - 130) / 2, 130)
-    card.text(PAD, 42, nickname, NAME, limit=400, weight='Bold')
-    card.text(PAD, 67, season, LABEL, mix(bg, INK, .75), limit=400)
+        _paste_tier(card, icon, W - PAD - 116, (top - 116) / 2, 116)
+    card.text(PAD, 43, nickname, NAME, limit=400, weight='Bold')
     x = float(PAD)
     if art:
-        _paste_tier(card, icon, PAD - 5, 81, 36)
-        x += 34
-    card.text(x, 107, tier, NAME, tint)
-    x = PAD + 5 + card.text(PAD - 2, 152, f'{mmr:,}', HERO, INK, 'Bold')
-    x += card.text(x, 152, 'RP', VALUE) + 14
+        _paste_tier(card, icon, PAD - 5, 53, 32)
+        x += 30
+    x += card.text(x, 76, tier, VALUE, tint) + 14
+    card.text(x, 76, season, LABEL, mix(bg, INK, .75))
+    x = PAD + 5 + card.text(PAD - 2, 127, f'{mmr:,}', HERO, INK, 'Bold')
+    x += card.text(x, 127, 'RP', VALUE) + 14
     if line:
-        card.text(x, 152, line, LABEL, mix(bg, INK, .86))
+        card.text(x, 127, line, LABEL, mix(bg, INK, .86))
     card.rect(0, top, W, card.image.height / SCALE, low)
     card.rect(0, top, W, top + 4, mix(bg, base, .35))
     if ratio:
@@ -370,19 +403,19 @@ def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: 
     if games:
         card.rect(PAD, recent, W - PAD, recent + 1, mix(low, INK, .16))
         gain = values[-1] - start
-        x = PAD + card.text(PAD, recent + 30, f'최근 {len(games)}게임', LABEL, dim) + 18
-        x += card.text(x, recent + 30, '평균 순위', LABEL, dim) + 7
-        card.text(x, recent + 30, f'{visual.fixed(sum(p for _, p in games) / len(games), 1)}위', LABEL, weight='Bold')
-        x = W - PAD - card.text(W - PAD, recent + 30, f'{gain:+,} RP'.replace('-', '−') if gain else '0 RP', LABEL, weight='Bold', align='r') - 18
+        x = PAD + card.text(PAD, recent + 28, f'최근 {len(games)}게임', LABEL, dim) + 18
+        x += card.text(x, recent + 28, '평균 순위', LABEL, dim) + 7
+        card.text(x, recent + 28, f'{visual.fixed(sum(p for _, p in games) / len(games), 1)}위', LABEL, weight='Bold')
+        x = W - PAD - card.text(W - PAD, recent + 28, f'{gain:+,} RP'.replace('-', '−') if gain else '0 RP', LABEL, weight='Bold', align='r') - 18
         for name, value in (('최고', high), ('최저', least)) if flow else ():
-            x -= card.text(x, recent + 30, f'{value:,}', LABEL, align='r') + 6
-            x -= card.text(x, recent + 30, name, LABEL, dim, align='r') + 14
+            x -= card.text(x, recent + 28, f'{value:,}', LABEL, align='r') + 6
+            x -= card.text(x, recent + 28, name, LABEL, dim, align='r') + 14
         columns, gap = max(10, len(games)), 5
         cell = (W - PAD * 2 - gap * (columns - 1)) / columns
         chips = people - 34
         if flow:
             # 점마다 바로 아래 칸이 그 게임의 순위
-            points = [(PAD + max(0.0, (i - .5) * (cell + gap) - gap / 2), chips - 14 - (v - least) / (high - least) * 32) for i, v in enumerate(values)]
+            points = [(PAD + max(0.0, (i - .5) * (cell + gap) - gap / 2), chips - 13 - (v - least) / (high - least) * 30) for i, v in enumerate(values)]
             _curve(card, visual._smooth(points), tint)
             card.dot(*points[-1], 5.5, INK)
         for i, (_, place) in enumerate(games):
@@ -393,7 +426,7 @@ def rank_card(nickname: str, season: str, tier: str, icon: str, mmr: int, line: 
             card.text(x + cell / 2, chips + 17, str(place), LABEL, ink, align='m')
     if most:
         card.rect(PAD, people, W - PAD, people + 1, mix(low, INK, .16))
-        _people(card, people + 37, [(name, f'{count}  {win}', face) for name, count, win, face in most], mix(low, base, .25), dim)
+        _most(card, people + bottom / 2, most, mix(low, base, .25), dim)
     return card.bytes()
 
 
@@ -689,7 +722,7 @@ def character_card(title: str, line: str, grade: str, rank: Tuple[int, int], sta
         card.rect(PAD, split, W - PAD, split + 1, mix(low, INK, .16))
         card.text(PAD, split + 30, '잘 맞는 팀원', LABEL, dim)
         card.text(W - PAD, split + 30, season, LABEL, dim, align='r')
-        _people(card, split + 74, mates, mix(low, base, .25), dim, 'Bold')
+        _people(card, split + 74, mates, mix(low, base, .25))
     return card.bytes()
 
 

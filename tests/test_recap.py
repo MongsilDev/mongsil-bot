@@ -45,7 +45,7 @@ class RecapTest(unittest.IsolatedAsyncioTestCase):
         args = self.card.call_args.args
         self.assertEqual(args[1], '정규 시즌 13 진행 중')
         self.assertEqual(args[7], [('게임', '412'), ('1위', '54회'), ('평균 순위', '4.6위'), ('최고 RP', '6,812'), ('플레이 시간', '138시간')])
-        self.assertEqual([m[:3] for m in args[11]], [('활 나딘', '300게임', '승률 11%'), ('현우', '52게임', '승률 21%')])
+        self.assertEqual([m[:2] for m in args[11]], [('활 나딘', [('300게임', '승률 11%')]), ('현우', [('52게임', '승률 21%')])])
         self.art.assert_awaited_once_with(6, 1006002)
         self.assertEqual(list(visual.attached(view)), ['recap.webp'])
         button, = (b for b in view.walk_children() if isinstance(b, discord.ui.Button))
@@ -57,7 +57,7 @@ class RecapTest(unittest.IsolatedAsyncioTestCase):
         args = self.card.call_args.args
         self.assertEqual(args[1], '정규 시즌 13 결산')
         self.assertEqual(args[7][2:], [('평균 순위', '4.6위')])
-        self.assertEqual([m[:3] for m in args[11]], [('나딘', '350게임', '승률 11%'), ('현우', '52게임', '승률 21%')])
+        self.assertEqual([m[:2] for m in args[11]], [('나딘', [('350게임', '승률 11%')]), ('현우', [('52게임', '승률 21%')])])
         self.assertFalse([b for b in view.walk_children() if isinstance(b, discord.ui.Button)])
 
     async def test_labs_still_on_previous_season(self):
@@ -70,7 +70,7 @@ class RecapTest(unittest.IsolatedAsyncioTestCase):
         await self.build(labs(start) | {'n': 350}, start)
         args = self.card.call_args.args
         self.assertEqual(args[7][-1][0], '평균 순위')
-        self.assertEqual([m[:3] for m in args[11]], [('나딘', '350게임', '승률 11%'), ('현우', '52게임', '승률 21%')])
+        self.assertEqual([m[:2] for m in args[11]], [('나딘', [('350게임', '승률 11%')]), ('현우', [('52게임', '승률 21%')])])
 
     async def test_text_when_drawing_fails(self):
         pending = self.build(labs(NOW - timedelta(days=30)))
