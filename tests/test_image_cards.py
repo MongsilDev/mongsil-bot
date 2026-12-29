@@ -111,10 +111,12 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         cards.character_art.assert_awaited_once_with(90, 1090002)
         self.assertEqual([c.args for c in cards.character_face.await_args_list], [(90, 1090002), (21, None)])
 
-    async def averages(self, games, chars):
+    async def averages(self, games, chars, days=30):
         """Labs가 준 평균으로 그린 카드의 시즌 수치 끝 칸, 실험체 수치 줄, 크기"""
         record = mock.AsyncMock(return_value=({}, cards.Averages(games, 14820.5, chars)))
-        with mock.patch.object(cards, 'player_record', record), mock.patch.object(cards, 'rank_card', side_effect=cards.rank_card) as drawn:
+        period = mock.AsyncMock(return_value=(datetime.now(timezone.utc) - timedelta(days=days), None))
+        with mock.patch.object(cards, 'player_record', record), mock.patch.object(rank, 'season_period', period), \
+             mock.patch.object(cards, 'rank_card', side_effect=cards.rank_card) as drawn:
             view = await self.rank()
         return drawn.call_args.args[7][-1], [m[1][1:] for m in drawn.call_args.args[11]], sizes(view)['rank.webp']
 
@@ -123,8 +125,8 @@ class ImageCardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.averages(411, both), (('평균 딜', '14,821'), [[('TK 9.4', '딜 13,210')], [('TK 8.0', '딜 940')]], (2160, 1350)))
         self.assertEqual(await self.averages(412, {90: both[90]}), (('평균 딜', '14,821'), [[], []], (2160, 1278)))
         # 집계가 덜 되었거나 지난 시즌을 집계한 Labs 값
-        for games in (300, 900):
-            self.assertEqual(await self.averages(games, both), (('평균 어시', '0.0'), [[], []], (2160, 1278)))
+        for games, days in ((300, 30), (900, 30), (412, .5)):
+            self.assertEqual(await self.averages(games, both, days), (('평균 어시', '0.0'), [[], []], (2160, 1278)))
 
     async def test_rank_without_recent_games(self):
         with mock.patch.object(sys.modules[__name__], 'RECENT', []):

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote
 
 import discord
@@ -10,7 +10,7 @@ from typing import Any, Awaitable, Dict, List, Optional, Tuple
 from client import ERClient
 
 from commands.rating import current_cuts
-from commands.season import get_ranked_season, previous_ranked_season
+from commands.season import KST, get_ranked_season, previous_ranked_season, season_period
 from utils.config import config, labs_link
 from utils.layouts import send_card, CooldownLayoutView
 from commands import account
@@ -295,6 +295,11 @@ async def build_rank_view(client: ERClient, nickname: str, buttons: bool = True,
 
     if averages and not labs_covers(averages.games, int(stats.get('totalGames', 0))):
         averages = None
+    if averages:
+        # 시즌 첫날에는 Labs가 아직 지난 시즌을 집계하고 있을 수 있음
+        start, _ = await season_period(season_id)
+        if start and datetime.now(KST) - start < timedelta(days=1):
+            averages = None
     card = (nickname, stats, user_rank, season_name, cuts, recent, client if buttons else None)
     view = await create_rank_card(*card, skins, averages) or create_rank_layout(*card, averages)
     if isinstance(view, RankView):
